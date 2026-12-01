@@ -24,6 +24,7 @@ import { ensureAdbOk } from './android-adb-result'
 type LifecycleOptions = {
   runner: AndroidCommandRunner
   sdk: () => AndroidSdkPaths
+  withEmulator?: (sdk: AndroidSdkPaths) => Promise<AndroidSdkPaths>
   bootTimeoutMs: number
   pollIntervalMs: number
   sleep: (ms: number) => Promise<void>

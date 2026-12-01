@@ -17,13 +17,15 @@ import {
 } from '../android/android-command-runner'
 import { AndroidDeviceLifecycle } from '../android/android-device-lifecycle'
 import {
-  identifyAndroidTarget,
   instanceSerial,
   isAndroidInstanceId,
   missingAndroidInstance,
   runnerForAndroidTarget
 } from '../android/android-instance-identity'
-import { listAndroidDevices, listConfirmedAdbDevices } from '../android/android-device-inventory'
+import {
+  listAndroidDevices,
+  listConfirmedAndroidDeviceIds
+} from '../android/android-device-inventory'
 import {
   captureAndroidLogcat,
   dumpAndroidAccessibilityTree,
@@ -84,6 +86,7 @@ export class AndroidEmulatorBackend implements EmulatorBackend {
       maxSize: options.streamMaxSize ?? 1280
     })
     this.lifecycle = new AndroidDeviceLifecycle({
+      withEmulator: (sdk) => this.sdkState.withEmulator(sdk),
       runner: this.runner,
       sdk: () => this.requireSdk(),
       bootTimeoutMs: options.bootTimeoutMs ?? ANDROID_AVD_BOOT_TIMEOUT_MS,
@@ -107,14 +110,14 @@ export class AndroidEmulatorBackend implements EmulatorBackend {
   }
 
   async checkAvailability(): Promise<BackendAvailability> {
-    const sdk = this.sdkState.resolve()
+    const sdk = await this.sdkState.resolveForAvds()
     if (!sdk) {
       return { available: false, devices: [], ...emulatorCodedMessage('androidSdkMissing') }
     }
     const sdkPath = sdk.sdkRoot ?? sdk.adb
     let devices: EmulatorDevice[] = []
     try {
-      devices = await this.listDevices()
+      devices = await this.listDevices(sdk)
     } catch (error) {
       return {
         available: false,
@@ -139,39 +142,24 @@ export class AndroidEmulatorBackend implements EmulatorBackend {
     return { available: true, devices, message: 'Ready', sdkPath }
   }
 
-  async listDevices(): Promise<EmulatorDevice[]> {
-    const sdk = this.sdkState.resolve()
+  async listDevices(knownSdk?: AndroidSdkPaths): Promise<EmulatorDevice[]> {
+    const sdk = knownSdk ?? (await this.sdkState.resolveForAvds())
     return sdk ? this.lifecycle.applyTransitions(await listAndroidDevices(this.runner, sdk)) : []
   }
 
   async listRunningDeviceIds(): Promise<string[] | null> {
     const sdk = this.sdkState.resolve()
-    if (!sdk) {
-      return null
-    }
-    const devices = await listConfirmedAdbDevices(this.runner, sdk)
-    if (!devices) {
-      return null
-    }
-    const identified = await Promise.all(
-      devices.map((device) => identifyAndroidTarget(this.runner, sdk, device))
-    )
-    if (identified.some((target) => target.serial.startsWith('emulator-') && !target.instanceId)) {
-      return null
-    }
-    return identified.flatMap((target) =>
-      target.instanceId ? [target.serial, target.instanceId] : [target.serial]
-    )
+    return sdk ? listConfirmedAndroidDeviceIds(this.runner, sdk) : null
   }
 
   async ownsDevice(id: string): Promise<boolean> {
     if (isAndroidInstanceId(id)) {
       return true
     }
-    if (!this.sdkState.resolve()) {
+    const sdk = await this.sdkState.resolveForAvds()
+    if (!sdk) {
       return false
     }
-    const sdk = this.requireSdk()
     const devices = await listAndroidDevices(this.runner, sdk, { includeSystemMetadata: false })
     return devices.some((device) => device.id === id || device.name === id)
   }

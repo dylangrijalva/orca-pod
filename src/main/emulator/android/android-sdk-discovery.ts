@@ -14,7 +14,6 @@ export type DiscoverAndroidSdkOptions = {
   homedir: string
   exists: (path: string) => boolean
   findAdbOnPath: () => string | null
-  findEmulatorOnPath?: () => string | null
 }
 
 export function discoverAndroidSdk(options: DiscoverAndroidSdkOptions): AndroidSdkPaths | null {
@@ -29,12 +28,11 @@ export function discoverAndroidSdk(options: DiscoverAndroidSdkOptions): AndroidS
   if (full) {
     return full
   }
-  const emulator = options.findEmulatorOnPath?.() ?? null
   if (rootsWithAdb[0]) {
-    return { ...rootsWithAdb[0], emulator }
+    return { ...rootsWithAdb[0], emulator: null }
   }
   const adb = options.findAdbOnPath()
-  return adb ? { sdkRoot: null, adb, emulator } : null
+  return adb ? { sdkRoot: null, adb, emulator: null } : null
 }
 
 function candidateSdkRoots(

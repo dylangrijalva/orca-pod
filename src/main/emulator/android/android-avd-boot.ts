@@ -26,6 +26,7 @@ export type AndroidBootOptions = {
   pollIntervalMs: number
   sleep: (ms: number) => Promise<void>
   signal: AbortSignal
+  withEmulator?: (sdk: AndroidSdkPaths) => Promise<AndroidSdkPaths>
   onLaunch: (serial: string, child: ChildProcess) => void
 }
 
@@ -51,13 +52,14 @@ export async function bootAndroidDevice(
   if (existing) {
     return waitForAndroidBoot(runner, sdk, existing, direct ? undefined : selector, options)
   }
-  if (!sdk.emulator) {
+  const launchSdk = (await options.withEmulator?.(sdk)) ?? sdk
+  if (!launchSdk.emulator) {
     throw new EmulatorError(
       'emulator_helper_failed',
       'Install Android Emulator in the SDK Manager to launch an AVD.'
     )
   }
-  const avds = await listAvdNames(runner, sdk)
+  const avds = await listAvdNames(runner, launchSdk)
   if (!avds.includes(selector) || !/^[\w.-]+$/.test(selector)) {
     throw new EmulatorError(
       'emulator_device_not_found',
@@ -72,7 +74,7 @@ export async function bootAndroidDevice(
     options.signal.throwIfAborted()
     const serial = `emulator-${reservation.port}`
     child = spawnProcess({
-      program: sdk.emulator,
+      program: launchSdk.emulator,
       args: [...bootAvdArgs(selector, { noWindow: true }), '-port', String(reservation.port)],
       stdio: ['ignore', 'pipe', 'pipe']
     })

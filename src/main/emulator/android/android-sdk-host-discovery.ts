@@ -19,8 +19,7 @@ export function discoverAndroidSdkFromHost(): AndroidSdkPaths | null {
       platform: platform(),
       homedir: homedir(),
       exists: existsSync,
-      findAdbOnPath: () => resolveExecutableCommand('adb'),
-      findEmulatorOnPath: () => resolveExecutableCommand('emulator')
+      findAdbOnPath: () => resolveExecutableCommand('adb')
     })
   } catch {
     return null

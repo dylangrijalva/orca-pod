@@ -27,6 +27,25 @@ export async function listConfirmedAdbDevices(
   return result.code === 0 ? parseAdbDevices(result.stdout) : null
 }
 
+export async function listConfirmedAndroidDeviceIds(
+  runner: AndroidCommandRunner,
+  sdk: AndroidSdkPaths
+): Promise<string[] | null> {
+  const devices = await listConfirmedAdbDevices(runner, sdk)
+  if (!devices) {
+    return null
+  }
+  const identified = await Promise.all(
+    devices.map((device) => identifyAndroidTarget(runner, sdk, device))
+  )
+  if (identified.some((target) => target.serial.startsWith('emulator-') && !target.instanceId)) {
+    return null
+  }
+  return identified.flatMap((target) =>
+    target.instanceId ? [target.serial, target.instanceId] : [target.serial]
+  )
+}
+
 export async function resolveRunningAvdNames(
   runner: AndroidCommandRunner,
   sdk: AndroidSdkPaths,
