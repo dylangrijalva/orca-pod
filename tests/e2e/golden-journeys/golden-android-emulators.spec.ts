@@ -16,6 +16,7 @@ test('two Android emulators keep independent input, workspace selections and lif
   electronApp,
   orcaPage
 }, testInfo) => {
+  // Two real Android cold boots and serial-scoped teardown can exceed the desktop fixture budget.
   test.setTimeout(480_000)
   if (!firstName || !secondName || firstName === secondName) {
     throw new Error('Two distinct test AVDs are required.')
@@ -52,9 +53,10 @@ test('two Android emulators keep independent input, workspace selections and lif
   expect(firstWorkspace && secondWorkspace).toBeTruthy()
   const scopeA = `id:${firstWorkspace}`
   const scopeB = `id:${secondWorkspace}`
-  const toggle = orcaPage.getByRole('button', { name: 'Toggle emulator panel' })
-  const picker = orcaPage.getByRole('combobox', { name: 'Choose emulator' })
-  const canvas = orcaPage.locator('[data-emulator-pane] canvas[data-emulator-video-frame]')
+  const toggle = orcaPage.getByRole('button', { name: 'Toggle right sidebar', exact: true }).first()
+  const panel = orcaPage.locator('[data-right-sidebar-panel] [data-emulator-pane]')
+  const picker = panel.getByRole('combobox', { name: 'Choose emulator' })
+  const canvas = panel.locator('canvas[data-emulator-video-frame]')
   const select = async (name: string) => {
     await picker.click()
     await orcaPage
@@ -66,7 +68,11 @@ test('two Android emulators keep independent input, workspace selections and lif
   }
   try {
     await orcaPage.setViewportSize({ width: 1440, height: 900 })
-    await toggle.click()
+    const emulators = orcaPage.getByRole('button', { name: 'Emulators', exact: true })
+    if (!(await emulators.isVisible())) {
+      await toggle.click()
+    }
+    await emulators.click()
     await select(firstName)
     await cli('attach', secondName, '--worktree', scopeB)
     const both = await devices()
@@ -77,7 +83,12 @@ test('two Android emulators keep independent input, workspace selections and lif
     }
     expect(first.id).not.toBe(second.id)
 
+    const switchStart = performance.now()
     await select(secondName)
+    await testInfo.attach('booted-device-switch-ms', {
+      body: String(Math.round(performance.now() - switchStart)),
+      contentType: 'text/plain'
+    })
     await select(firstName)
     const selected = async (scope: string) =>
       (await cli<{ sessions: { instanceId: string }[] }>('list', '--worktree', scope)).sessions[0]
@@ -89,9 +100,13 @@ test('two Android emulators keep independent input, workspace selections and lif
     const shell = (scope: string, cmd: string) =>
       cli<string>('exec', '--command', cmd, '--worktree', scope)
     await Promise.all(
-      [scopeA, scopeB].map((scope) => shell(scope, 'am start -W -a android.settings.SETTINGS'))
+      [scopeA, scopeB].map(async (scope) => {
+        await shell(scope, 'input keyevent KEYCODE_WAKEUP')
+        await shell(scope, 'wm dismiss-keyguard')
+        await shell(scope, 'am start -W -a android.settings.SETTINGS')
+      })
     )
-    await orcaPage.getByRole('button', { name: 'Home', exact: true }).click()
+    await panel.getByRole('button', { name: 'Home', exact: true }).click()
     const foreground = (scope: string) =>
       shell(scope, 'dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity"')
     await expect.poll(() => foreground(scopeA)).not.toContain('com.android.settings/')

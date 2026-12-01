@@ -32,6 +32,7 @@ async function panelWidth(page: Page): Promise<number> {
 test('restores the resized Android sidebar with its preferred AVD still stopped @golden', async ({
   seededRepoPath
 }, testInfo) => {
+  // This journey starts two complete Electron processes and waits for a graceful shutdown between them.
   test.setTimeout(180_000)
   // The real SDK discovers the fixture. It has no system image, so a broken restore cannot run a VM.
   const avdHome = testInfo.outputPath('test avds')
