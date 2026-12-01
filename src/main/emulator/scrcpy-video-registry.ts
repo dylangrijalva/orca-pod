@@ -35,6 +35,8 @@ type RegistryEntry = {
   close: () => void
   setVideoPaused?: (paused: boolean) => void
   control?: ScrcpyControlTarget
+  retired?: boolean
+  decoderFailed?: boolean
 }
 
 export class ScrcpyVideoRegistry {
@@ -61,7 +63,11 @@ export class ScrcpyVideoRegistry {
 
   controlForDevice(serial: string, instanceId?: string): ScrcpyControlTarget | null {
     for (const entry of this.entries.values()) {
-      if (entry.serial === serial && (!instanceId || instanceId === entry.instanceId)) {
+      if (
+        !entry.retired &&
+        entry.serial === serial &&
+        (!instanceId || instanceId === entry.instanceId)
+      ) {
         return entry.control ?? null
       }
     }
@@ -82,7 +88,7 @@ export class ScrcpyVideoRegistry {
 
   renewDisplay(deviceId: string): string | null {
     const entry = this.entries.get(deviceId)
-    if (!entry) {
+    if (!entry || !this.canReplay(deviceId)) {
       return null
     }
     this.entries.delete(deviceId)
@@ -137,7 +143,7 @@ export class ScrcpyVideoRegistry {
 
   subscribe(deviceId: string, subscriber: ScrcpyVideoSubscriber): () => void {
     const entry = this.entries.get(deviceId)
-    if (!entry) {
+    if (!entry || entry.retired) {
       subscriber({ type: 'end' })
       return () => {}
     }
@@ -154,7 +160,11 @@ export class ScrcpyVideoRegistry {
     entry.setVideoPaused?.(false)
     return () => {
       if (entry.subscribers.delete(subscriber) && entry.subscribers.size === 0) {
-        entry.setVideoPaused?.(true)
+        if (entry.retired) {
+          this.stop(deviceId)
+        } else {
+          entry.setVideoPaused?.(true)
+        }
       }
     }
   }
@@ -172,8 +182,39 @@ export class ScrcpyVideoRegistry {
     entry.subscribers.clear()
   }
 
-  has(deviceId: string): boolean {
-    return this.entries.has(deviceId)
+  canReplay(deviceId: string): boolean {
+    const entry = this.entries.get(deviceId)
+    return (
+      !!entry?.config && entry.gop[0]?.keyFrame === true && !entry.retired && !entry.decoderFailed
+    )
+  }
+
+  markDecoderFailed(deviceId: string): void {
+    const entry = this.entries.get(deviceId)
+    if (entry) {
+      entry.decoderFailed = true
+    }
+  }
+
+  retireWhileViewed(deviceId: string): boolean {
+    const entry = this.entries.get(deviceId)
+    if (!entry?.subscribers.size) {
+      return false
+    }
+    entry.retired = true
+    return true
+  }
+
+  stopRetired(serial?: string, instanceId?: string): void {
+    for (const [id, entry] of this.entries) {
+      if (
+        entry.retired &&
+        (!serial || entry.serial === serial) &&
+        (!instanceId || entry.instanceId === instanceId)
+      ) {
+        this.stop(id)
+      }
+    }
   }
 }
 

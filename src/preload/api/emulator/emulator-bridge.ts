@@ -36,7 +36,7 @@ export const emulatorApi = {
     streamId: string
     streamUrl?: string
   }): Promise<{ streamId: string }> => ipcRenderer.invoke('emulator:videoStreamStart', args),
-  stopVideoStream: (args: { streamId: string }): Promise<void> =>
+  stopVideoStream: (args: { streamId: string; decoderFailed?: boolean }): Promise<void> =>
     ipcRenderer.invoke('emulator:videoStreamStop', args),
   onVideoStreamMeta: (
     callback: (data: {

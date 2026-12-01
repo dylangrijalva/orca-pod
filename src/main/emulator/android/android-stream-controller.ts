@@ -42,7 +42,16 @@ export class AndroidStreamController {
       this.cancelExpiry(previous)
       return previous.info ? Promise.resolve(previous.info) : previous.result
     }
-    this.stop(serial)
+    if (
+      previous?.info &&
+      previous.instanceId === instanceId &&
+      scrcpyVideoRegistry.retireWhileViewed(previous.info.streamUrl.slice('scrcpy://'.length))
+    ) {
+      this.cancelExpiry(previous)
+      this.claims.delete(serial)
+    } else {
+      this.closeCurrent(serial)
+    }
     const lifetime = new AbortController()
     const result = this.begin(serial, instanceId, transportId, lifetime.signal)
     const claim: StreamClaim = { instanceId, result, lifetime }
@@ -91,11 +100,16 @@ export class AndroidStreamController {
       !!current &&
       current.instanceId === info.instanceId &&
       current.streamUrl === info.streamUrl &&
-      scrcpyVideoRegistry.has(info.streamUrl.slice('scrcpy://'.length))
+      scrcpyVideoRegistry.canReplay(info.streamUrl.slice('scrcpy://'.length))
     )
   }
 
   stop(serial: string, instanceId?: string): void {
+    scrcpyVideoRegistry.stopRetired(serial, instanceId)
+    this.closeCurrent(serial, instanceId)
+  }
+
+  private closeCurrent(serial: string, instanceId?: string): void {
     const claim = this.claims.get(serial)
     if (claim && (!instanceId || claim.instanceId === instanceId)) {
       this.cancelExpiry(claim)
@@ -113,16 +127,16 @@ export class AndroidStreamController {
     }
     const streamUrl = info.instanceId && claim.handle?.renewDisplay?.()
     if (!streamUrl) {
-      this.stop(serial, info.instanceId)
+      this.closeCurrent(serial, info.instanceId)
       return
     }
     if (this.warm) {
-      this.stop(this.warm.serial, this.warm.claim.instanceId)
+      this.closeCurrent(this.warm.serial, this.warm.claim.instanceId)
     }
     claim.info = { ...claim.info, streamUrl }
     const timer = setTimeout(() => {
       if (this.warm?.timer === timer && this.claims.get(serial) === claim) {
-        this.stop(serial, claim.instanceId)
+        this.closeCurrent(serial, claim.instanceId)
       }
     }, WARM_DISPLAY_MS)
     timer.unref()
@@ -131,6 +145,7 @@ export class AndroidStreamController {
 
   dispose(): void {
     this.disposed = true
+    scrcpyVideoRegistry.stopRetired()
     for (const serial of this.claims.keys()) {
       this.stop(serial)
     }

@@ -13,6 +13,7 @@ export function registerEmulatorVideoStreamHandlers(
 ): void {
   type Subscription = {
     owner: WebContents
+    androidId?: string
     unsubscribe: () => void
     disposeLifetime: () => void
     startTimer: ReturnType<typeof setTimeout> | null
@@ -98,6 +99,7 @@ export function registerEmulatorVideoStreamHandlers(
           }
           return
         }
+        pendingSubscription.androidId = args.deviceId
         const unsubscribe = scrcpyVideoRegistry.subscribe(args.deviceId, (videoEvent) => {
           if (owner.isDestroyed()) {
             return
@@ -129,7 +131,18 @@ export function registerEmulatorVideoStreamHandlers(
     }
   )
 
-  ipc.handle('emulator:videoStreamStop', (event, args: { streamId: string }) => {
-    stopSubscription(args.streamId, event.sender)
-  })
+  ipc.handle(
+    'emulator:videoStreamStop',
+    (event, args: { streamId: string; decoderFailed?: boolean }) => {
+      const subscription = subscriptions.get(args.streamId)
+      if (
+        args.decoderFailed === true &&
+        subscription?.owner === event.sender &&
+        subscription.androidId
+      ) {
+        scrcpyVideoRegistry.markDecoderFailed(subscription.androidId)
+      }
+      stopSubscription(args.streamId, event.sender)
+    }
+  )
 }

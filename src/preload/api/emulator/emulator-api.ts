@@ -30,7 +30,7 @@ export type EmulatorApi = {
     streamId: string
     streamUrl?: string
   }) => Promise<{ streamId: string }>
-  stopVideoStream: (args: { streamId: string }) => Promise<void>
+  stopVideoStream: (args: { streamId: string; decoderFailed?: boolean }) => Promise<void>
   onVideoStreamMeta: (
     callback: (data: {
       streamId: string

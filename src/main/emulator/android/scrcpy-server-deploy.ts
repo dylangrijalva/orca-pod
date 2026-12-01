@@ -44,7 +44,8 @@ export function startScrcpyServerArgs(serial: string, options: ScrcpyServerOptio
     'control=true',
     'cleanup=true',
     'clipboard_autosync=false',
-    'video_codec=h264'
+    'video_codec=h264',
+    'video_codec_options=i-frame-interval=1'
   ]
   if (options.maxSize !== undefined) {
     params.push(`max_size=${options.maxSize}`)

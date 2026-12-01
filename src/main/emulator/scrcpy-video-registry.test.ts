@@ -1,6 +1,35 @@
 import { expect, it } from 'vitest'
 import { ScrcpyVideoRegistry, type ScrcpyVideoEvent } from './scrcpy-video-registry'
 
+it('keeps an unseedable display serving existing viewers until the last disconnect', () => {
+  const registry = new ScrcpyVideoRegistry()
+  let closed = false
+  const id = registry.register('emulator-5554', 'instance', () => {
+    closed = true
+  })
+  const bytes = Uint8Array.of(7).buffer
+  registry.pushFrame(id, { config: true, keyFrame: false, pts: '0', bytes })
+  registry.pushFrame(id, { config: false, keyFrame: true, pts: '1', bytes })
+  expect(registry.canReplay(id)).toBe(true)
+  const existing: ScrcpyVideoEvent[] = []
+  const leave = registry.subscribe(id, (event) => existing.push(event))
+  for (let pts = 2; pts <= 121; pts++) {
+    registry.pushFrame(id, { config: false, keyFrame: false, pts: String(pts), bytes })
+  }
+  expect(registry.canReplay(id)).toBe(false)
+  expect(registry.renewDisplay(id)).toBeNull()
+  expect(registry.retireWhileViewed(id)).toBe(true)
+  const late: ScrcpyVideoEvent[] = []
+  registry.subscribe(id, (event) => late.push(event))
+  expect(late).toEqual([{ type: 'end' }])
+  const frame = { config: false, keyFrame: false, pts: '122', bytes }
+  registry.pushFrame(id, frame)
+  expect(existing.at(-1)).toEqual({ type: 'frame', frame })
+  expect(closed).toBe(false)
+  leave()
+  expect(closed).toBe(true)
+})
+
 it('pauses an unobserved stream after startup and replays its first frame when displayed', () => {
   const registry = new ScrcpyVideoRegistry()
   let paused = false

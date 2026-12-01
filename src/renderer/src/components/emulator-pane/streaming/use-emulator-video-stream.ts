@@ -20,7 +20,7 @@ type EmulatorVideoApi = {
     streamId: string
     streamUrl?: string
   }) => Promise<{ streamId: string }>
-  stopVideoStream?: (args: { streamId: string }) => Promise<void>
+  stopVideoStream?: (args: { streamId: string; decoderFailed?: boolean }) => Promise<void>
   onVideoStreamMeta?: (cb: (msg: VideoMetaMessage) => void) => () => void
   onVideoStreamFrame?: (cb: (msg: VideoFrameMessage) => void) => () => void
   onFrameStreamError?: (cb: (msg: { streamId: string; message: string }) => void) => () => void
@@ -138,9 +138,9 @@ export function useEmulatorVideoStream(
     }
     armFirstFrameTimeout()
 
-    const stopStream = (): void => {
+    const stopStream = (decoderFailed = false): void => {
       if (streamId) {
-        void api.stopVideoStream?.({ streamId })
+        void api.stopVideoStream?.({ streamId, decoderFailed })
         streamId = null
       }
     }
@@ -179,7 +179,7 @@ export function useEmulatorVideoStream(
       startStream()
     }
 
-    const cleanup = (): void => {
+    const cleanup = (decoderFailed = false): void => {
       if (disposed) {
         return
       }
@@ -191,7 +191,7 @@ export function useEmulatorVideoStream(
       unsubMeta = undefined
       unsubFrame = undefined
       unsubEnd = undefined
-      stopStream()
+      stopStream(decoderFailed)
       if (decoder.state !== 'closed') {
         decoder.close()
       }
@@ -208,7 +208,7 @@ export function useEmulatorVideoStream(
         return
       }
       setError(message)
-      cleanup()
+      cleanup(!avcc)
     }
 
     unsubMeta = api.onVideoStreamMeta?.((msg) => {
@@ -288,7 +288,6 @@ export function useEmulatorVideoStream(
         chunkData = new Uint8Array(configBytes.length + data.length)
         chunkData.set(configBytes, 0)
         chunkData.set(data, configBytes.length)
-        configBytes = null
       }
       // decode() can throw synchronously (DataError/InvalidStateError on malformed
       // wire bytes); the async error callback won't catch it, so surface via fatal().

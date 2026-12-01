@@ -16,6 +16,9 @@ it('retains one live helper with a fresh display ID and expires only the unclaim
     startStreamSession: async ({ serial, instanceId }) => {
       opened.push(serial)
       let id = scrcpyVideoRegistry.register(serial, instanceId, () => closed.push(serial))
+      const bytes = Uint8Array.of(1).buffer
+      scrcpyVideoRegistry.pushFrame(id, { config: true, keyFrame: false, pts: '0', bytes })
+      scrcpyVideoRegistry.pushFrame(id, { config: false, keyFrame: true, pts: '1', bytes })
       return {
         info: { deviceUdid: serial, instanceId, streamUrl: `scrcpy://${id}`, wsUrl: '' },
         handle: {
