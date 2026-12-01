@@ -12,6 +12,8 @@ export type { EmulatorBackendKind, EmulatorStreamCodec }
 export type EmulatorDevice = {
   backend: EmulatorBackendKind
   id: string
+  instanceId?: string
+  avdName?: string
   name: string
   state: 'shutdown' | 'booting' | 'booted'
   detail?: string

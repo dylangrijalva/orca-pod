@@ -26,6 +26,8 @@ export class EmulatorSessionRegistry {
     const key = info.deviceUdid
     this.sessions.set(key, {
       deviceUdid: info.deviceUdid,
+      instanceId: info.instanceId,
+      avdName: info.avdName,
       wsUrl: info.wsUrl,
       streamUrl: info.streamUrl,
       axUrl: info.axUrl,
@@ -143,6 +145,8 @@ export class EmulatorSessionRegistry {
 function toSessionInfo(session: EmulatorSessionState): EmulatorSessionInfo {
   return {
     deviceUdid: session.deviceUdid,
+    instanceId: session.instanceId,
+    avdName: session.avdName,
     wsUrl: session.wsUrl,
     streamUrl: session.streamUrl,
     axUrl: session.axUrl,

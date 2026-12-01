@@ -2,6 +2,8 @@ import type { SimulatorDeviceRow } from '../session/emulator-pane-types'
 
 export type RawEmulatorDevice = {
   id: string
+  instanceId?: string
+  avdName?: string
   name: string
   backend?: 'ios' | 'android'
   state: string
@@ -22,6 +24,8 @@ export function toSimulatorDeviceRows(raw: RawEmulatorDevice[]): SimulatorDevice
     osVersion: device.osVersion,
     apiLevel: device.apiLevel,
     udid: device.id,
+    instanceId: device.instanceId,
+    avdName: device.avdName,
     state:
       device.state === 'booted' ? 'Booted' : device.state === 'booting' ? 'Booting' : 'Shutdown',
     runtime: device.detail,

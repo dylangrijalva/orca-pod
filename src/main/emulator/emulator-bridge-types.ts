@@ -2,6 +2,8 @@ import type { EmulatorBackendKind, EmulatorStreamCodec } from './emulator-types'
 
 export type EmulatorSessionState = {
   deviceUdid: string
+  instanceId?: string
+  avdName?: string
   wsUrl: string
   streamUrl: string
   axUrl?: string

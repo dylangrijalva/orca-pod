@@ -5,6 +5,8 @@ export type SimulatorDeviceRow = {
   name: string
   backend?: 'ios' | 'android'
   udid: string
+  instanceId?: string
+  avdName?: string
   state: string
   runtime?: string
   isAvailable?: boolean
@@ -16,6 +18,8 @@ export type SimulatorDeviceRow = {
 
 export type EmulatorStreamInfo = {
   deviceUdid?: string
+  instanceId?: string
+  avdName?: string
   device?: string
   displayName?: string
   streamUrl?: string
