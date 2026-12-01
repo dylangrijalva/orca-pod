@@ -10,19 +10,21 @@ export function registerContentCreationIpcBridge(
   isRuntimeEnvironmentActive: () => boolean
 ): void {
   const unsubscribeEmulatorAutoAttach = window.api.emulator?.onAutoAttach(
-    ({ worktreeId, info }) => {
+    ({ worktreeId, info, sidebar }) => {
       if (isRuntimeEnvironmentActive()) {
         return
       }
-      if (isManualSimulatorLaunchPending(worktreeId)) {
+      if (!sidebar && isManualSimulatorLaunchPending(worktreeId)) {
         // Why: manual launches pre-attach so the ready pane opens in the right split, not as a hidden tab in this group.
         rememberPrelaunchedSimulatorSession(worktreeId, info)
         return
       }
-      ensureSimulatorTab(worktreeId, {
-        surfacePane: false,
-        executionHostId: LOCAL_EXECUTION_HOST_ID
-      })
+      if (!sidebar) {
+        ensureSimulatorTab(worktreeId, {
+          surfacePane: false,
+          executionHostId: LOCAL_EXECUTION_HOST_ID
+        })
+      }
       // A watcher can find an already-mounted simulator; publish stream info without reattaching it.
       window.setTimeout(() => {
         window.dispatchEvent(

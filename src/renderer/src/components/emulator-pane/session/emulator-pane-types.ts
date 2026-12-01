@@ -43,6 +43,7 @@ export type UseEmulatorPaneSessionArgs = {
   worktreeId: string
   tabId?: string
   autoAttachOnMount: boolean
+  androidSidebar?: boolean
 }
 
 export function deviceLabel(

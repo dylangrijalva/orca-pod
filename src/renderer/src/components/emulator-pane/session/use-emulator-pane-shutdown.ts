@@ -58,7 +58,7 @@ export function useEmulatorPaneShutdown({
         const shutdownTarget = res?.deviceUdid || deviceTarget
         window.dispatchEvent(
           new CustomEvent(EMULATOR_LOCAL_SHUTDOWN_EVENT, {
-            detail: { worktreeId, deviceUdid: shutdownTarget }
+            detail: { worktreeId, deviceUdid: shutdownTarget, target: deviceTarget }
           })
         )
         void refreshDevices()

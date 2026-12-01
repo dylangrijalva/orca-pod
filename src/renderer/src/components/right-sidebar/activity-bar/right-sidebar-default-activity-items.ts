@@ -6,6 +6,7 @@ import {
   ListChecks,
   MessagesSquare,
   Plug,
+  Smartphone,
   Workflow
 } from 'lucide-react'
 import type { Translate } from '@/i18n/use-translate'
@@ -18,6 +19,7 @@ export function getDefaultRightSidebarActivityItems({
   sourceControlShortcut,
   checksShortcut,
   portsShortcut,
+  showEmulators = false,
   isBot = false,
   showsHomeTab = isBot,
   needsYou = 0,
@@ -28,6 +30,7 @@ export function getDefaultRightSidebarActivityItems({
   sourceControlShortcut: string
   checksShortcut: string
   portsShortcut: string
+  showEmulators?: boolean
   isBot?: boolean
   showsHomeTab?: boolean
   needsYou?: number
@@ -120,6 +123,16 @@ export function getDefaultRightSidebarActivityItems({
       shortcut: checksShortcut === 'Unassigned' ? '' : checksShortcut,
       gitOnly: true
     },
+    ...(showEmulators
+      ? [
+          {
+            id: 'emulators' as const,
+            icon: Smartphone,
+            title: t('emulator.sidebar.title', 'Emulators'),
+            shortcut: ''
+          }
+        ]
+      : []),
     {
       id: 'ports',
       icon: Plug,

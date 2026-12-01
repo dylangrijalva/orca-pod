@@ -1,3 +1,4 @@
+import { selectLocalEmulatorWorkspace } from '@/lib/simulator/launch/local-emulator-workspace'
 import { useMemo } from 'react'
 import { useAppStore } from '@/store'
 import { useRepoById } from '@/store/repos/use-repository-catalog'
@@ -50,6 +51,7 @@ export function useRightSidebarActivityItems({
 }): RightSidebarActivityItems {
   const t = useTranslate()
   const languageRevision = useUiLanguageRevision()
+  const showEmulators = Boolean(useAppStore(selectLocalEmulatorWorkspace))
   const explorerShortcut = useShortcutLabel('sidebar.explorer.toggle')
   const sourceControlShortcut = useShortcutLabel('sidebar.sourceControl.toggle')
   const checksShortcut = useShortcutLabel('sidebar.checks.toggle')
@@ -112,6 +114,7 @@ export function useRightSidebarActivityItems({
       sourceControlShortcut,
       checksShortcut,
       portsShortcut,
+      showEmulators,
       isBot,
       showsHomeTab,
       needsYou,
@@ -133,6 +136,7 @@ export function useRightSidebarActivityItems({
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- translate() reads the UI language implicitly.
   }, [
     checksShortcut,
+    showEmulators,
     explorerShortcut,
     pluginPanelErrors,
     visiblePluginPanels,

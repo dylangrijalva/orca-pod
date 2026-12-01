@@ -4,6 +4,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { TOGGLE_TERMINAL_PANE_EXPAND_EVENT } from '@/constants/terminal'
 import { ActivityTitlebarControls } from '../../components/activity/ActivityTitlebarControls'
 import { useAppStore } from '../../store/index'
+import { EmulatorSidebarToggle } from './EmulatorSidebarToggle'
 import { RightSidebarToggle } from './RightSidebarToggle'
 import { selectActiveTerminalChromeState } from './active-terminal-chrome-selector'
 import { hasCustomTitleBar } from './app-window-chrome'
@@ -50,6 +51,7 @@ export function TitlebarMainStrip({ layout }: { layout: AppChromeLayout }): Reac
           </TooltipContent>
         </Tooltip>
       )}
+      {layout.workspaceChromeActive && layout.showRightSidebarControls && <EmulatorSidebarToggle />}
       {/* The open sidebar already renders its close button. */}
       {layout.showRightSidebarControls && !layout.rightSidebarOpen ? <RightSidebarToggle /> : null}
       {/* Reserve the custom window-controls overlay’s width. */}

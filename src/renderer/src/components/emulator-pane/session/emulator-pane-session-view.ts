@@ -24,7 +24,7 @@ export function buildEmulatorPaneSessionView({
     sessionDisplayName !== SIMULATOR_DEFAULT_TAB_LABEL
   const previewUrl = simulatorPreviewStreamUrl(session?.info)
   return {
-    deviceId: session?.info?.deviceUdid,
+    deviceId: session?.info?.instanceId ?? session?.info?.deviceUdid,
     displayName: hasSpecificSessionDisplayName
       ? sessionDisplayName
       : selectedDevice?.name || sessionDisplayName || SIMULATOR_DEFAULT_TAB_LABEL,

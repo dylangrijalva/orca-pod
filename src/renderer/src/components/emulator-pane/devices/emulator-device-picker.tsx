@@ -18,6 +18,8 @@ type Props = {
   devices: SimulatorDeviceRow[]
   selectedUdid: string | null
   disabled?: boolean
+  androidSidebar?: boolean
+  onOpen?: () => void
   /** The paired server that runs these devices; null for this computer. */
   serverLabel?: string | null
   onSelectDevice: (id: string) => void
@@ -27,6 +29,8 @@ export function EmulatorDevicePicker({
   devices,
   selectedUdid,
   disabled,
+  androidSidebar = false,
+  onOpen,
   serverLabel,
   onSelectDevice
 }: Props) {
@@ -35,7 +39,13 @@ export function EmulatorDevicePicker({
   const [search, setSearch] = useState('')
   const [otherOpen, setOtherOpen] = useState(false)
   const [unavailableOpen, setUnavailableOpen] = useState(false)
-  const groups = groupEmulatorDevices(devices, selectedUdid)
+  const groups = androidSidebar
+    ? {
+        used: devices.filter((row) => row.isAvailable !== false && row.state !== 'Shutdown'),
+        other: devices.filter((row) => row.isAvailable !== false && row.state === 'Shutdown'),
+        unavailable: devices.filter((row) => row.isAvailable === false)
+      }
+    : groupEmulatorDevices(devices, selectedUdid)
   const selected = devices.find((device) => device.udid === selectedUdid)
   const chooseLabel = t('emulator.picker.choose', 'Choose emulator')
   const duplicateKeys = new Map<string, number>()
@@ -61,7 +71,7 @@ export function EmulatorDevicePicker({
         selection="palette"
         data-current={device.udid === selectedUdid || undefined}
         onSelect={() => {
-          onSelectDevice(device.udid)
+          onSelectDevice((androidSidebar && device.instanceId) || device.udid)
           setSearch('')
           setOpen(false)
         }}
@@ -69,7 +79,11 @@ export function EmulatorDevicePicker({
         <div className="min-w-0 flex-1">
           <div className="truncate">{device.name}</div>
           <div className="text-xs text-muted-foreground">
-            {[description, status, duplicate ? device.udid.slice(0, 8) : '']
+            {[
+              description,
+              status,
+              duplicate || (androidSidebar && device.instanceId) ? device.udid : ''
+            ]
               .filter(Boolean)
               .join(' · ')}
           </div>
@@ -89,6 +103,9 @@ export function EmulatorDevicePicker({
       open={open}
       onOpenChange={(value) => {
         setOpen(value)
+        if (value) {
+          onOpen?.()
+        }
         if (!value) {
           setSearch('')
         }
@@ -120,11 +137,22 @@ export function EmulatorDevicePicker({
           <CommandList className="max-h-80">
             <CommandEmpty>{t('emulator.picker.empty', 'No matching devices')}</CommandEmpty>
             {groups.used.length > 0 && (
-              <CommandGroup heading={t('emulator.picker.used', 'Used devices')}>
+              <CommandGroup
+                heading={
+                  androidSidebar
+                    ? t('emulator.sidebar.runningDevices', 'Running devices')
+                    : t('emulator.picker.used', 'Used devices')
+                }
+              >
                 {groups.used.map(renderDevice)}
               </CommandGroup>
             )}
-            {groups.other.length > 0 && (
+            {androidSidebar && groups.other.length > 0 && (
+              <CommandGroup heading={t('emulator.sidebar.available', 'Launch an AVD')}>
+                {groups.other.map(renderDevice)}
+              </CommandGroup>
+            )}
+            {!androidSidebar && groups.other.length > 0 && (
               <CommandGroup>
                 {!search && (
                   <CommandItem

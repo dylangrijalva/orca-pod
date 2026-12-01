@@ -9,6 +9,7 @@ type UseEmulatorPaneLifecycleArgs = {
   mountedRef: { current: boolean }
   refreshDevices: () => Promise<SimulatorDeviceRow[]>
   tabId?: string
+  androidSidebar?: boolean
   worktreeId: string
 }
 
@@ -16,15 +17,31 @@ export function useEmulatorPaneLifecycle({
   mountedRef,
   refreshDevices,
   tabId,
+  androidSidebar,
   worktreeId
 }: UseEmulatorPaneLifecycleArgs): void {
   useEffect(() => {
     mountedRef.current = true
-    cancelPendingSimulatorPaneShutdown(worktreeId)
-    void refreshDevices()
+    const refreshVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshDevices()
+      }
+    }
+    if (androidSidebar) {
+      window.addEventListener('focus', refreshVisible)
+      document.addEventListener('visibilitychange', refreshVisible)
+    } else {
+      cancelPendingSimulatorPaneShutdown(worktreeId)
+      void refreshDevices()
+    }
     return () => {
       mountedRef.current = false
-      scheduleSimulatorPaneManagedShutdown(worktreeId, tabId)
+      if (androidSidebar) {
+        window.removeEventListener('focus', refreshVisible)
+        document.removeEventListener('visibilitychange', refreshVisible)
+      } else {
+        scheduleSimulatorPaneManagedShutdown(worktreeId, tabId)
+      }
     }
-  }, [mountedRef, refreshDevices, tabId, worktreeId])
+  }, [androidSidebar, mountedRef, refreshDevices, tabId, worktreeId])
 }

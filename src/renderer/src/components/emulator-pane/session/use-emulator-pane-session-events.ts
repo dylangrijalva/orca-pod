@@ -40,11 +40,14 @@ export function useEmulatorPaneSessionEvents({
       const detail = (ev as CustomEvent).detail as {
         worktreeId?: string
         deviceUdid?: string | null
+        target?: string
       }
       if (detail?.worktreeId && detail.worktreeId !== worktreeId) {
         return
       }
-      clearSessionAfterShutdown(detail?.deviceUdid)
+      clearSessionAfterShutdown(
+        detail?.target?.startsWith('android-instance:') ? detail.target : detail?.deviceUdid
+      )
     }
     window.addEventListener(EMULATOR_LOCAL_SHUTDOWN_EVENT, onShutdown)
     return () => window.removeEventListener(EMULATOR_LOCAL_SHUTDOWN_EVENT, onShutdown)

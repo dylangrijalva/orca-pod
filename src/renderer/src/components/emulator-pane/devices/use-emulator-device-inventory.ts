@@ -6,6 +6,7 @@ import {
   type Dispatch,
   type SetStateAction
 } from 'react'
+import { emulatorMessageText } from '@/lib/simulator/launch/emulator-error-copy'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import { emulatorRuntimeTarget } from '@/lib/simulator/runtime/emulator-runtime-target'
 import { toSimulatorDeviceRows, type RawEmulatorDevice } from './emulator-device-row-mapping'
@@ -16,21 +17,32 @@ import type { SimulatorDeviceRow } from '../session/emulator-pane-types'
 export function useEmulatorDeviceInventory(
   worktreeId: string,
   mountedRef: RefObject<boolean>,
-  setError: Dispatch<SetStateAction<string | null>>
+  setError: Dispatch<SetStateAction<string | null>>,
+  androidOnly = false
 ) {
   const [devices, setDevices] = useState<SimulatorDeviceRow[]>([])
+  const refreshGeneration = useRef(0)
   const deviceRefreshErrorRef = useRef<unknown>(null)
   const refreshDevices = useCallback(
     async (bootedTarget?: string | null) => {
+      const generation = ++refreshGeneration.current
       try {
         const raw = await callRuntimeRpc<RawEmulatorDevice[]>(
           emulatorRuntimeTarget(worktreeId),
           'emulator.listDevices',
           {}
         )
-        const list = toSimulatorDeviceRows(raw)
+        const list = toSimulatorDeviceRows(
+          androidOnly ? raw.filter((row) => row.backend === 'android') : raw
+        )
+        if (androidOnly && !list.length) {
+          const { android } = await callRuntimeRpc<{
+            android: Parameters<typeof emulatorMessageText>[0]
+          }>(emulatorRuntimeTarget(worktreeId), 'emulator.availability', {})
+          throw new Error(emulatorMessageText(android))
+        }
         const next = markSimulatorDeviceBooted(list, bootedTarget)
-        if (!mountedRef.current) {
+        if (!mountedRef.current || generation !== refreshGeneration.current) {
           return next
         }
         const hadRefreshError = deviceRefreshErrorRef.current !== null
@@ -41,15 +53,15 @@ export function useEmulatorDeviceInventory(
         }
         return next
       } catch (error) {
-        deviceRefreshErrorRef.current = error
-        if (mountedRef.current) {
+        if (mountedRef.current && generation === refreshGeneration.current) {
+          deviceRefreshErrorRef.current = error
           setDevices([])
           setError(emulatorListDevicesErrorText(error))
         }
         return []
       }
     },
-    [mountedRef, setError, worktreeId]
+    [androidOnly, mountedRef, setError, worktreeId]
   )
 
   const markDeviceBooted = useCallback(
