@@ -27,6 +27,7 @@ import type { OrcaUninstallApi } from './api/orca-uninstall/orca-uninstall-api'
 import type { CrashReportsApi, FeedbackApi } from './api/diagnostics/crash-report-api'
 import type { DashboardApi, TerminalPreviewApi } from './api/window-ui/dashboard-api'
 import type { DocPreviewApi } from './api/document-preview/doc-preview-api'
+import type { ComposePreviewApi } from '../shared/compose-preview'
 import type { EmulatorApi } from './api/emulator/emulator-api'
 import type { EphemeralVmApi } from './api/cloud-workspaces/ephemeral-vm-api'
 import type { ExportApi, FilesystemApi } from './api/filesystem/filesystem-api'
@@ -158,6 +159,7 @@ export type PreloadApi = {
   appIcon: AppIconApi
   browser: BrowserApi
   browserPasswords: BrowserPasswordsApi
+  composePreview?: ComposePreviewApi
   emulator: EmulatorApi
   hooks: HooksApi
   ephemeralVm: EphemeralVmApi

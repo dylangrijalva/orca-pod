@@ -97,6 +97,10 @@ export function normalizeLoadedGlobalSettings(
       stripRetiredGlobalSettings(parsed.settings),
       defaults.settings
     ),
+    composePreviewEnabled: parsed.settings?.composePreviewEnabled === true,
+    composePreviewAutoRefresh: parsed.settings?.composePreviewAutoRefresh !== false,
+    androidCliPath:
+      typeof parsed.settings?.androidCliPath === 'string' ? parsed.settings.androidCliPath : null,
     defaultTuiAgent: normalizeDefaultTuiAgent(parsed.settings?.defaultTuiAgent),
     agentDefaultSurface: normalizeAgentDefaultSurface(parsed.settings?.agentDefaultSurface),
     nativeChatAppearance: normalizeNativeChatAppearanceSettings(

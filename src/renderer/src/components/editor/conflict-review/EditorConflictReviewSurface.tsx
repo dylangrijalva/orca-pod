@@ -1,3 +1,4 @@
+import { matchesPendingEditorReveal } from '../panel/editor-view-reveal'
 import React from 'react'
 import { conflictOverviewView } from '@/store/slices/editor/buffers/editor-buffer-conflict-overview'
 import { detectLanguage } from '../../../../../shared/editor-language/editor-language-detect'
@@ -315,15 +316,4 @@ export function EditorConflictReviewSurface({
       onReturnToSourceControl={() => setRightSidebarTab('source-control')}
     />
   )
-}
-
-function matchesPendingEditorReveal(
-  reveal: PendingEditorReveal | null,
-  file: Pick<OpenFile, 'id' | 'filePath'>,
-  viewStateId: string
-): reveal is PendingEditorReveal {
-  if (!reveal || (reveal.viewStateId && reveal.viewStateId !== viewStateId)) {
-    return false
-  }
-  return reveal.fileId ? reveal.fileId === file.id : reveal.filePath === file.filePath
 }

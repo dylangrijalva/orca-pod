@@ -1,0 +1,23 @@
+{
+  "success": true,
+  "results": [
+    {
+      "previewId": "Harbor",
+      "methodFqn": "dev.orcapod.fixture.app.ForecastKt.Harbor",
+      "imagePath": "<job-output>/dev/orcapod/fixture/app/ForecastKt/Harbor_0.png",
+      "componentTreePath": "<job-output>/dev/orcapod/fixture/app/ForecastKt/Harbor_0.json"
+    },
+    {
+      "previewId": "Tide",
+      "methodFqn": "dev.orcapod.fixture.app.ForecastKt.Tide",
+      "imagePath": "<job-output>/dev/orcapod/fixture/app/ForecastKt/Tide_0.png",
+      "componentTreePath": "<job-output>/dev/orcapod/fixture/app/ForecastKt/Tide_0.json"
+    },
+    {
+      "previewId": "Tide",
+      "methodFqn": "dev.orcapod.fixture.app.ForecastKt.Tide",
+      "imagePath": "<job-output>/dev/orcapod/fixture/app/ForecastKt/Tide_1.png",
+      "componentTreePath": "<job-output>/dev/orcapod/fixture/app/ForecastKt/Tide_1.json"
+    }
+  ]
+}

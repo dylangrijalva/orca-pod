@@ -24,6 +24,7 @@ import {
   PanelsTopLeft,
   Play,
   SquareTerminal,
+  Smartphone,
   TabletSmartphone
 } from 'lucide-react'
 import type { SettingsNavigationBuildOptions } from './settings-navigation-build-options'
@@ -178,6 +179,32 @@ export function buildWorkflowSettingsSections(
       : []),
     ...(showDesktopOnlySettings
       ? [
+          {
+            id: 'android-development',
+            title: t('android.settings.title', 'Android Development'),
+            description: t(
+              'android.settings.description',
+              'Compose previews and Android tools on this computer.'
+            ),
+            icon: Smartphone,
+            searchEntries: [
+              {
+                title: t('android.compose.enable', 'Enable Jetpack Compose previews'),
+                keywords: [
+                  t('android.search.kotlin', 'Kotlin'),
+                  t('android.search.gradle', 'Gradle'),
+                  t('android.search.refresh', 'refresh')
+                ],
+                targetSectionId: 'android-compose-preview'
+              },
+              {
+                title: t('android.compose.tools', 'Android tooling'),
+                keywords: [t('android.search.cli', 'Android CLI'), t('android.search.sdk', 'SDK')],
+                targetSectionId: 'android-preview-tooling'
+              }
+            ],
+            group: 'workflows'
+          },
           {
             id: 'mobile-emulator',
             title: t('auto.hooks.useSettingsNavigationMetadata.1e761cff2b', 'Mobile Emulator'),

@@ -35,7 +35,7 @@ export function discoverAndroidSdk(options: DiscoverAndroidSdkOptions): AndroidS
   return adb ? { sdkRoot: null, adb, emulator: null } : null
 }
 
-function candidateSdkRoots(
+export function candidateSdkRoots(
   env: NodeJS.ProcessEnv,
   platform: NodeJS.Platform,
   homedir: string

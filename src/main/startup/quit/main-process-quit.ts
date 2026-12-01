@@ -1,4 +1,5 @@
 import { app, type Event } from 'electron'
+import { stopComposePreviewsForQuit } from '../../compose-preview/lazy-compose-preview-handlers'
 import { disposeDesktopBrowserBridgeControl } from '../../ipc/browser/desktop-browser-bridge-reconcile'
 import { browserManager } from '../../browser/guest-lifecycle/manager/browser-manager'
 import {
@@ -150,6 +151,7 @@ function installWillQuitHandler(): void {
         const { teardownsFulfilled } = await finishQuitTeardown({
           teardowns: [
             ...coreTeardowns,
+            { name: 'compose-previews', promise: stopComposePreviewsForQuit() },
             // Set by afterPushStopped above; quit observes the helper's exit.
             { name: 'menu-bar-helper', promise: waitForMacMenuBarRetirement() },
             {

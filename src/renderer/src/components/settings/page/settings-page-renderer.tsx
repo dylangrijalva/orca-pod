@@ -37,6 +37,7 @@ import {
   renderBrowserSettingsSection,
   renderFloatingWorkspaceSettingsSection,
   renderMobileEmulatorSettingsSection,
+  renderAndroidDevelopmentSection,
   renderQuickCommandsSettingsSection,
   renderTerminalSettingsSection
 } from './settings-interface-primary-section-renderers'
@@ -198,6 +199,7 @@ export function renderSettingsPage(
                   {renderTerminalSettingsSection(context, t)}
                   {renderQuickCommandsSettingsSection(context, t)}
                   {renderBrowserSettingsSection(context, t)}
+                  {renderAndroidDevelopmentSection(context, t)}
                   {renderMobileEmulatorSettingsSection(context, t)}
                   {renderFloatingWorkspaceSettingsSection(context, t)}
                   {renderAppearanceSettingsSection(context, t)}

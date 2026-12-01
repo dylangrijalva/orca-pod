@@ -31979,5 +31979,77 @@
       "turnOff": "Turn off usage",
       "turnOnAction": "Turn on…"
     }
+  },
+  "composePreview": {
+    "mode": "Compose preview mode",
+    "code": "Code",
+    "split": "Split",
+    "design": "Design",
+    "title": "Compose preview",
+    "selectBeforeBuild": "Choose a build variant to render this file.",
+    "requiresTrust": "Rendering runs this project’s Gradle build and preview code.",
+    "rendering": "Rendering saved previews…",
+    "cancelled": "Render cancelled.",
+    "rendered": "Saved revision {{revision}} · {{time}}",
+    "waiting": "Refresh to render the saved file.",
+    "stale": "Out of date.",
+    "unsaved": "Unsaved edits are excluded.",
+    "saveRefresh": "Save & refresh",
+    "cancel": "Cancel",
+    "trust": "Review project trust",
+    "settings": "Android Development settings",
+    "changedDeclarations": "The saved preview declarations changed. Refresh after saving.",
+    "noResults": "The saved file produced no matching previews.",
+    "copied": "Copied as PNG",
+    "copyFailed": "Could not copy preview",
+    "copyImage": "Copy PNG",
+    "saveFailed": "Could not save preview",
+    "saveImage": "Save PNG",
+    "group": "Preview group",
+    "allGroups": "All groups",
+    "grid": "Grid view",
+    "list": "List view",
+    "zoomOut": "Zoom out",
+    "fitted": "Fit",
+    "zoomIn": "Zoom in",
+    "fit": "Fit previews",
+    "source": "Go to declaration",
+    "focus": "Focus {{name}}",
+    "configuration": "Configuration",
+    "variant": "Build variant",
+    "applyVariant": "Apply",
+    "chooseVariant": "Choose variant",
+    "refresh": "Refresh"
+  },
+  "android": {
+    "compose": {
+      "title": "Jetpack Compose",
+      "enable": "Enable Jetpack Compose previews",
+      "enableDetail": "Render previews from a local Android project in the Kotlin editor. Each project needs your approval to run Gradle.",
+      "autoRefresh": "Automatically refresh on saved changes",
+      "autoRefreshDetail": "Rebuild while a trusted project’s preview is open.",
+      "tools": "Android tooling",
+      "cli": "Android CLI executable",
+      "detect": "Auto-detect on this computer",
+      "reset": "Auto-detect",
+      "browse": "Browse…",
+      "sdk": "Android SDK",
+      "sdkAuto": "Use the Android SDK detected on this computer.",
+      "capability": "Headless preview support",
+      "capabilityDetail": "Check the installed CLI version and commands. Google’s CLI may collect usage data.",
+      "setupGuide": "Setup guide",
+      "check": "Check setup"
+    },
+    "settings": {
+      "title": "Android Development",
+      "description": "Compose previews and Android tools on this computer."
+    },
+    "search": {
+      "kotlin": "Kotlin",
+      "gradle": "Gradle",
+      "refresh": "refresh",
+      "cli": "Android CLI",
+      "sdk": "SDK"
+    }
   }
 }

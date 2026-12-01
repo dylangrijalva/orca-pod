@@ -1,6 +1,7 @@
 import { BrowserPane } from '../browser/BrowserPane'
 import { FloatingWorkspacePane } from '../floating-workspaces/FloatingWorkspacePane'
 import { isFloatingWorkspaceInSettings } from '../../../../../shared/settings/floating-workspace-cohort'
+import { AndroidDevelopmentPane } from '../android/AndroidDevelopmentPane'
 import { MobileEmulatorSettingsPane } from '../mobile/emulator/MobileEmulatorSettingsPane'
 import { QuickCommandsPane } from '../quick-commands/QuickCommandsPane'
 import { TerminalPane } from '../terminal/TerminalPane'
@@ -92,6 +93,27 @@ export function renderBrowserSettingsSection(
           updateSettings={model.updateSettings}
           onOpenComputerUse={actions.openComputerUseFromBrowser}
         />
+      ) : null}
+    </SettingsSection>
+  ) : null
+}
+
+export function renderAndroidDevelopmentSection(
+  { model, navigation, view }: SettingsRenderContext,
+  t: Translate
+): React.JSX.Element | null {
+  return model.showDesktopOnlySettings ? (
+    <SettingsSection
+      id="android-development"
+      title={t('android.settings.title', 'Android Development')}
+      description={t(
+        'android.settings.description',
+        'Compose previews and Android tools on this computer.'
+      )}
+      searchEntries={navigation.getSectionSearchEntries('android-development')}
+    >
+      {view.isSectionMounted('android-development') ? (
+        <AndroidDevelopmentPane settings={model.settings} updateSettings={model.updateSettings} />
       ) : null}
     </SettingsSection>
   ) : null

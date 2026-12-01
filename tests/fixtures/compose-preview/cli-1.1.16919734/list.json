@@ -1,0 +1,139 @@
+{
+  "success": true,
+  "previews": [
+    {
+      "methodFqn": "dev.orcapod.fixture.app.ForecastKt.Daylight",
+      "name": "Dark",
+      "previewParams": {
+        "name": "Dark",
+        "uiMode": "33"
+      }
+    },
+    {
+      "methodFqn": "dev.orcapod.fixture.app.ForecastKt.Daylight",
+      "name": "Light",
+      "previewParams": {
+        "name": "Light"
+      }
+    },
+    {
+      "methodFqn": "dev.orcapod.fixture.app.ForecastKt.Harbor",
+      "name": "Harbor",
+      "previewParams": {
+        "name": "Harbor",
+        "widthDp": "160",
+        "heightDp": "80"
+      }
+    },
+    {
+      "methodFqn": "dev.orcapod.fixture.app.ForecastKt.Nested",
+      "name": "Day",
+      "group": "Sky",
+      "previewParams": {
+        "name": "Day",
+        "group": "Sky",
+        "widthDp": "140",
+        "heightDp": "72"
+      }
+    },
+    {
+      "methodFqn": "dev.orcapod.fixture.app.ForecastKt.Nested",
+      "name": "Night",
+      "group": "Sky",
+      "previewParams": {
+        "name": "Night",
+        "group": "Sky",
+        "widthDp": "140",
+        "heightDp": "72",
+        "uiMode": "32"
+      }
+    },
+    {
+      "methodFqn": "dev.orcapod.fixture.app.ForecastKt.Station",
+      "previewParams": {
+        "widthDp": "120",
+        "heightDp": "64"
+      },
+      "parameterProvider": {
+        "provider": "dev.orcapod.fixture.app.Stations",
+        "limit": "2"
+      }
+    },
+    {
+      "methodFqn": "dev.orcapod.fixture.app.ForecastKt.Tide",
+      "name": "Day",
+      "group": "Sky",
+      "previewParams": {
+        "name": "Day",
+        "group": "Sky",
+        "widthDp": "140",
+        "heightDp": "72"
+      }
+    },
+    {
+      "methodFqn": "dev.orcapod.fixture.app.ForecastKt.Tide",
+      "name": "Night",
+      "group": "Sky",
+      "previewParams": {
+        "name": "Night",
+        "group": "Sky",
+        "widthDp": "140",
+        "heightDp": "72",
+        "uiMode": "32"
+      }
+    },
+    {
+      "methodFqn": "dev.orcapod.fixture.app.RenderFailureKt.Broken"
+    },
+    {
+      "methodFqn": "dev.orcapod.fixture.app.RepeatsKt.Combined",
+      "name": "Chart",
+      "previewParams": {
+        "name": "Chart",
+        "widthDp": "164",
+        "heightDp": "64"
+      }
+    },
+    {
+      "methodFqn": "dev.orcapod.fixture.app.RepeatsKt.Combined",
+      "name": "Day",
+      "group": "Sky",
+      "previewParams": {
+        "name": "Day",
+        "group": "Sky",
+        "widthDp": "140",
+        "heightDp": "72"
+      }
+    },
+    {
+      "methodFqn": "dev.orcapod.fixture.app.RepeatsKt.Combined",
+      "name": "Night",
+      "group": "Sky",
+      "previewParams": {
+        "name": "Night",
+        "group": "Sky",
+        "widthDp": "140",
+        "heightDp": "72",
+        "uiMode": "32"
+      }
+    },
+    {
+      "methodFqn": "dev.orcapod.fixture.app.RepeatsKt.Repeated",
+      "name": "Narrow",
+      "previewParams": {
+        "name": "Narrow",
+        "widthDp": "100",
+        "heightDp": "64"
+      }
+    },
+    {
+      "methodFqn": "dev.orcapod.fixture.app.RepeatsKt.Repeated",
+      "name": "Wide",
+      "previewParams": {
+        "name": "Wide",
+        "widthDp": "200",
+        "heightDp": "64"
+      }
+    }
+  ]
+}

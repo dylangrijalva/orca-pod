@@ -15,6 +15,13 @@ export function sanitizeRendererSettingsUpdate(
   const { terminalScrollbackBytes: _legacyScrollbackBytes, ...sanitizedArgs } =
     args as LegacyTerminalScrollbackSettingsUpdate
   void _legacyScrollbackBytes
+  // Only the native executable picker may select a host command.
+  delete sanitizedArgs.androidCliPath
+  for (const key of ['composePreviewEnabled', 'composePreviewAutoRefresh'] as const) {
+    if (key in sanitizedArgs && typeof sanitizedArgs[key] !== 'boolean') {
+      delete sanitizedArgs[key]
+    }
+  }
   // Plugin consent and enablement require main's reviewed-fingerprint handlers.
   // Account configuration must stop old writers and commit through the host account operation.
   delete sanitizedArgs.antigravityChatAuth

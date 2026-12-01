@@ -1,8 +1,13 @@
+import { matchesPendingEditorReveal } from './editor-view-reveal'
 import { useTranslate } from '@/i18n/use-translate'
 import type { MarkdownViewMode, OpenFile } from '@/store/slices/editor/types/open-file'
 import type { PendingEditorReveal } from '@/store/slices/editor/types/pending-editor-reveal'
 import type { GitDiffResult } from '../../../../../shared/git/diff/git-diff-compare-types'
 import type { GitStatusEntry } from '../../../../../shared/git/status/git-status-types'
+import {
+  ComposePreviewEditor,
+  isComposePreviewSource
+} from '../compose-preview/ComposePreviewEditor'
 import { ChangesModeView } from './ChangesModeView'
 import { ConflictBanner, ConflictPlaceholderView } from '../conflict-review/ConflictComponents'
 import {
@@ -254,6 +259,9 @@ export function EditorEditFileSurface({
 
   // Remount per pane/path so cleanup snapshots scroll instead of reusing an instance across files.
   const monacoRemountKey = `${viewStateScopeId}\u0000${activeFile.filePath}`
+  const reveal = matchesPendingEditorReveal(pendingEditorReveal, activeFile, viewStateScopeId)
+    ? pendingEditorReveal
+    : null
   const monacoEditor = (
     // Contain Monaco initialization errors to this pane; retry remounts the editor.
     <RecoverableRenderErrorBoundary
@@ -286,21 +294,9 @@ export function EditorEditFileSurface({
         worktreeId={activeFile.worktreeId}
         markdownAnnotationsEnabled={markdownAnnotationsEnabled && isMarkdown}
         conflictDecorationsEnabled={activeFile.conflict?.conflictStatus === 'unresolved'}
-        revealLine={
-          matchesPendingEditorReveal(pendingEditorReveal, activeFile, viewStateScopeId)
-            ? pendingEditorReveal.line
-            : undefined
-        }
-        revealColumn={
-          matchesPendingEditorReveal(pendingEditorReveal, activeFile, viewStateScopeId)
-            ? pendingEditorReveal.column
-            : undefined
-        }
-        revealMatchLength={
-          matchesPendingEditorReveal(pendingEditorReveal, activeFile, viewStateScopeId)
-            ? pendingEditorReveal.matchLength
-            : undefined
-        }
+        revealLine={reveal?.line}
+        revealColumn={reveal?.column}
+        revealMatchLength={reveal?.matchLength}
         markdownDocuments={isMarkdown ? markdownDocuments.markdownDocuments : undefined}
       />
     </RecoverableRenderErrorBoundary>
@@ -374,6 +370,17 @@ export function EditorEditFileSurface({
       onDirtyStateHint={handleDirtyStateHint}
       onSave={handleSave}
     />
+  ) : isComposePreviewSource(activeFile) ? (
+    <ComposePreviewEditor
+      key={monacoRemountKey}
+      file={activeFile}
+      viewId={viewStateScopeId}
+      buffer={currentContent}
+      saved={fileContent.content}
+      onSave={handleSave}
+    >
+      {monacoEditor}
+    </ComposePreviewEditor>
   ) : (
     monacoEditor
   )
@@ -400,15 +407,4 @@ export function EditorEditFileSurface({
       <div className="min-h-0 flex-1 relative">{editorSurface}</div>
     </div>
   )
-}
-
-function matchesPendingEditorReveal(
-  reveal: PendingEditorReveal | null,
-  file: Pick<OpenFile, 'id' | 'filePath'>,
-  viewStateId: string
-): reveal is PendingEditorReveal {
-  if (!reveal || (reveal.viewStateId && reveal.viewStateId !== viewStateId)) {
-    return false
-  }
-  return reveal.fileId ? reveal.fileId === file.id : reveal.filePath === file.filePath
 }
