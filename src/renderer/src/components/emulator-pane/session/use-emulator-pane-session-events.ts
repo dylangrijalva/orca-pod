@@ -18,10 +18,13 @@ export function useEmulatorPaneSessionEvents({
 }: UseEmulatorPaneSessionEventsArgs): void {
   useEffect(() => {
     const onAuto = (ev: Event): void => {
-      const detail = (ev as CustomEvent).detail as {
+      if (!(ev instanceof CustomEvent)) {
+        return
+      }
+      const detail: {
         worktreeId?: string
         info?: EmulatorPaneSession['info']
-      }
+      } = ev.detail
       if (detail?.worktreeId && detail.worktreeId !== worktreeId) {
         return
       }
@@ -37,11 +40,14 @@ export function useEmulatorPaneSessionEvents({
 
   useEffect(() => {
     const onShutdown = (ev: Event): void => {
-      const detail = (ev as CustomEvent).detail as {
+      if (!(ev instanceof CustomEvent)) {
+        return
+      }
+      const detail: {
         worktreeId?: string
         deviceUdid?: string | null
         target?: string
-      }
+      } = ev.detail
       if (detail?.worktreeId && detail.worktreeId !== worktreeId) {
         return
       }
