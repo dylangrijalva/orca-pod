@@ -26,6 +26,7 @@ import { emulatorProbe, emulatorProbeError } from '../emulator-probe'
 const DEVICE_NAME_BYTES = 64
 const DUMMY_BYTE = 1
 const DYNAMIC_FORWARD_PORT = 0
+const STREAM_START_TIMEOUT_MS = 45_000
 
 export type ScrcpyStreamCallbacks = {
   onMeta: (meta: ScrcpyVideoMeta) => void
@@ -110,8 +111,11 @@ export class ScrcpyStreamSession implements ScrcpyControlTarget {
       const abort = () => session.fail('Android display startup was cancelled.')
       options.signal.addEventListener('abort', abort, { once: true })
       const timeout = setTimeout(
-        () => session.fail('Timed out connecting Android video and input.'),
-        15_000
+        () =>
+          session.fail(
+            'Timed out waiting for Android video and input. Check the guest supports H.264 screen recording and try reconnecting.'
+          ),
+        STREAM_START_TIMEOUT_MS
       )
       try {
         await session.ready
@@ -166,11 +170,6 @@ export class ScrcpyStreamSession implements ScrcpyControlTarget {
       }
       settled = true
       socket.destroy()
-      if (attempt >= 100) {
-        emulatorProbeError('scrcpy.socket.fail', new Error('no data'), { attempt })
-        this.fail('scrcpy video stream did not start')
-        return
-      }
       setTimeout(() => this.openVideoSocket(attempt + 1), 100)
     }
     socket.once('data', (chunk: Buffer) => {
