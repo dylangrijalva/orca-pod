@@ -68,6 +68,13 @@ test('restores the resized Android sidebar with its preferred AVD still stopped 
     await expect(first.page.locator('[data-right-sidebar-panel]')).toHaveCount(0)
     await toggle.click()
     await expectStoppedAvd(first.page)
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await expect(first.page.locator('[data-right-sidebar-panel] [data-emulator-pane]')).toHaveCount(
+      0
+    )
+    await toggle.click()
+    await expectStoppedAvd(first.page)
     const initialWidth = await panelWidth(first.page)
     const handle = first.page.locator('.panel-drag-handle.is-edge-left:visible')
     const bounds = await handle.boundingBox()
@@ -82,13 +89,6 @@ test('restores the resized Android sidebar with its preferred AVD still stopped 
     await first.page.mouse.up()
     await expect.poll(() => panelWidth(first.page)).toBeCloseTo(initialWidth + 80, 0)
 
-    await toggle.click()
-    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
-    await expect(first.page.locator('[data-right-sidebar-panel] [data-emulator-pane]')).toHaveCount(
-      0
-    )
-    await toggle.click()
-    await expectStoppedAvd(first.page)
     await session.close(app)
     app = undefined
 
