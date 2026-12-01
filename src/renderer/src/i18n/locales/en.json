@@ -31981,6 +31981,12 @@
     }
   },
   "composePreview": {
+    "sidebarTab": "Previews",
+    "sidebarViews": "Workspace sidebar views",
+    "finding": "Finding previews…",
+    "skippedFiles": "Could not inspect {{total}} source files.",
+    "emptyInventory": "No Compose previews found in this workspace.",
+    "localWorkspace": "Select a local Android workspace to see its previews.",
     "mode": "Compose preview mode",
     "code": "Code",
     "split": "Split",

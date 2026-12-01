@@ -28,7 +28,15 @@ export type ComposePreviewCard = {
 
 export type ComposePreviewResult = { cards: ComposePreviewCard[]; revision: string }
 
+export type ComposePreviewFile = {
+  relativePath: string
+  declarations: Pick<ComposePreviewTarget['declarations'][number], 'selector' | 'name' | 'line'>[]
+}
+
+export type ComposePreviewInventory = { files: ComposePreviewFile[]; skippedFiles: number }
+
 export type ComposePreviewApi = {
+  list(args: { worktreeId: string; requestId: string }): Promise<ComposePreviewInventory>
   inspect(source: ComposePreviewSource & { buffer?: string }): Promise<ComposePreviewTarget | null>
   trust(source: ComposePreviewSource): Promise<boolean>
   render(source: ComposePreviewSource & { requestId: string }): Promise<ComposePreviewResult>

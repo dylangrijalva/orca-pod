@@ -11,6 +11,7 @@ import {
 import { useAppStore } from '@/store/index'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useSidebarResize } from '@/hooks/useSidebarResize'
+import { WorkspaceSidebarTabs } from './WorkspaceSidebarTabs'
 import SidebarHeader from './chrome/SidebarHeader'
 import SidebarNav from './chrome/SidebarNav'
 import { setSidebarLiveWidth } from './chrome/sidebar-live-width'
@@ -323,9 +324,18 @@ function Sidebar({
                 }}
               >
                 <SidebarContentViewport>
-                  {/* The inbox lists only what needs you; workspace search stays with Workspaces. */}
-                  {activityInbox && sidebarBody === 'agents' ? null : <SidebarNav />}
-                  {projectsFirst ? [projectsSection, botsSection] : [botsSection, projectsSection]}
+                  <WorkspaceSidebarTabs
+                    enabled={
+                      settings?.composePreviewEnabled === true &&
+                      !!window.api.composePreview &&
+                      sidebarBody === 'workspaces'
+                    }
+                  >
+                    {activityInbox && sidebarBody === 'agents' ? null : <SidebarNav />}
+                    {projectsFirst
+                      ? [projectsSection, botsSection]
+                      : [botsSection, projectsSection]}
+                  </WorkspaceSidebarTabs>
                 </SidebarContentViewport>
                 <SidebarSectionDragOverlay sidebarStyle={leftSidebarStyle} />
               </DndContext>

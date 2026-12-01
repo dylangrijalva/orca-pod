@@ -74,7 +74,22 @@ test('renders the saved Android fixture in Split and Design, then hides previews
         { relativePath, filePath: join(testRepoPath, relativePath) }
       )
     }
-    await open('Forecast.kt')
+    const previewTab = orcaPage.getByRole('tab', { name: 'Previews', exact: true })
+    await previewTab.click()
+    const fileList = orcaPage.getByRole('tabpanel', { name: 'Previews' })
+    const forecastGroup = fileList
+      .locator('details')
+      .filter({ has: orcaPage.locator('summary', { hasText: 'Forecast.kt' }) })
+    await expect(forecastGroup.getByRole('button', { name: 'Tide', exact: true })).toBeVisible()
+    await expect(
+      fileList
+        .locator('details')
+        .filter({ hasText: 'RenderFailure.kt' })
+        .getByRole('button', { name: 'Broken' })
+    ).toBeVisible()
+    await expect(fileList.getByText('Ordinary.kt', { exact: false })).toHaveCount(0)
+    await forecastGroup.getByRole('button', { name: 'Harbor', exact: true }).click()
+    await orcaPage.getByRole('tab', { name: 'Workspaces', exact: true }).click()
     const modes = orcaPage.getByLabel('Compose preview mode')
     await expect(modes).toBeVisible({ timeout: 30_000 })
     await modes.getByText('Split', { exact: true }).click()
@@ -99,6 +114,10 @@ test('renders the saved Android fixture in Split and Design, then hides previews
       join(project, 'app/src/main/res/values/strings.xml'),
       '<resources><string name="forecast">Clear skies</string></resources>'
     )
+    await expect(canvas.getByRole('status')).toContainText('Rendering saved previews')
+    await expect(canvas.locator('.loading-spinner')).toBeVisible()
+    await expect(harbor).toHaveAttribute('src', previousImage!)
+    await expect(canvas.locator('article img')).toHaveCount(9)
     await expect
       .poll(
         async () => {

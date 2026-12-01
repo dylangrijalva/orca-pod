@@ -1,11 +1,13 @@
 import { BrowserWindow, dialog, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { createHash } from 'node:crypto'
 import { readProjectFile } from './project-files'
-import { resolvePreviewTarget } from './compose-preview-workspace'
+import { listQuickOpenFiles } from '../ipc/filesystem/search/filesystem-list-files'
+import { listComposePreviewFiles } from './list-compose-preview-files'
+import { resolvePreviewWorkspace, resolvePreviewTarget } from './compose-preview-workspace'
 import { isAbsolute } from 'node:path'
 import * as z from 'zod'
 import { lazyZodSchema } from '../../shared/schema/lazy-zod-schema'
-import type { ComposePreviewResult } from '../../shared/compose-preview'
+import type { ComposePreviewInventory, ComposePreviewResult } from '../../shared/compose-preview'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { IpcHandleRegistrar } from '../ipc/lazy-ipc-handle-group'
@@ -43,6 +45,7 @@ export function registerComposePreviewHandlers(
   const grants = new Set<string>()
   const observed = new WeakSet<WebContents>()
   let inspection: AbortController | undefined
+  const inventory = new PreviewRenderQueue<ComposePreviewInventory>()
   let setup: AbortController | undefined
   let epoch = 0
   let asking = false
@@ -54,6 +57,7 @@ export function registerComposePreviewHandlers(
     queue.cancel()
     setup?.abort()
     inspection?.abort()
+    inventory.cancel()
     grants.clear()
   }
 
@@ -99,6 +103,27 @@ export function registerComposePreviewHandlers(
       throw new Error('Compose preview session changed.')
     }
   }
+
+  ipc.handle('composePreview:list', async (event, input: unknown) => {
+    check(event)
+    const args = sourceRequest.pick({ worktreeId: true }).extend({ requestId }).parse(input)
+    return inventory.submit(args.requestId, async (signal) => {
+      const { root } = await resolvePreviewWorkspace(store, runtime, args.worktreeId, signal)
+      const paths = await listQuickOpenFiles(
+        root,
+        store,
+        undefined,
+        signal,
+        undefined,
+        undefined,
+        (path) =>
+          /(?:^|\/)src\/[^/]+\/(?:java|kotlin)\/.*\.kt$/.test(path) &&
+          !/(?:^|\/)(?:build|generated|node_modules)\//.test(path),
+        { includeIgnored: false, followSymlinks: false }
+      )
+      return listComposePreviewFiles(root, paths, signal)
+    })
+  })
 
   ipc.handle('composePreview:inspect', async (event, input: unknown) => {
     check(event)
@@ -230,7 +255,9 @@ export function registerComposePreviewHandlers(
 
   ipc.handle('composePreview:cancel', (event, input: unknown) => {
     if (isTrustedUIRenderer(event.sender) && event.senderFrame === event.sender.mainFrame) {
-      queue.cancel(z.object({ requestId }).parse(input).requestId)
+      const id = z.object({ requestId }).parse(input).requestId
+      inventory.cancel(id)
+      queue.cancel(id)
     }
   })
   ipc.handle('composePreview:checkSetup', async (event) => {
@@ -278,6 +305,6 @@ export function registerComposePreviewHandlers(
     closing = true
     reset()
     unsubscribe()
-    await Promise.allSettled([queue.drain(), setupDone])
+    await Promise.allSettled([queue.drain(), inventory.drain(), setupDone])
   }
 }

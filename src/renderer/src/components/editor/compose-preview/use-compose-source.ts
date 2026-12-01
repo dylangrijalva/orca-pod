@@ -10,6 +10,7 @@ export function useComposeSource(
   api: ComposePreviewApi | undefined,
   source: ComposePreviewSource,
   buffer: string,
+  dirty: boolean,
   trustRevision: number
 ) {
   const inspecting = useRef<Promise<void> | null>(null)
@@ -20,10 +21,13 @@ export function useComposeSource(
     inputRevision: number
     trustRevision: number
     target: ComposePreviewTarget | null
+    knownTarget: ComposePreviewTarget | null
     error?: string
   } | null>(null)
-  const candidate = api !== undefined && buffer.includes('@') && buffer.length <= 1024 * 1024
-  const projectRoot = inspection?.source === source ? inspection.target?.projectRoot : undefined
+  const candidate =
+    api !== undefined && (dirty || buffer.includes('@')) && buffer.length <= 1024 * 1024
+  const projectRoot =
+    inspection?.source === source ? inspection.knownTarget?.projectRoot : undefined
   useEffect(() => {
     if (!candidate) {
       return
@@ -49,7 +53,17 @@ export function useComposeSource(
     let current = true
     const publish = (target: ComposePreviewTarget | null, error?: string): void => {
       if (current) {
-        setInspection({ source, buffer, inputRevision, trustRevision, target, error })
+        setInspection((previous) => ({
+          source,
+          buffer,
+          inputRevision,
+          trustRevision,
+          target,
+          error,
+          knownTarget:
+            target ??
+            ((dirty || error) && previous?.source === source ? previous.knownTarget : null)
+        }))
       }
     }
     const timer = setTimeout(() => {
@@ -58,7 +72,7 @@ export function useComposeSource(
           return
         }
         try {
-          publish(await api.inspect({ ...source, buffer }))
+          publish(buffer.includes('@') ? await api.inspect({ ...source, buffer }) : null)
         } catch (err) {
           publish(null, err instanceof Error ? err.message : String(err))
         }
@@ -75,7 +89,7 @@ export function useComposeSource(
       current = false
       clearTimeout(timer)
     }
-  }, [api, buffer, candidate, inputRevision, source, trustRevision])
+  }, [api, buffer, candidate, dirty, inputRevision, source, trustRevision])
 
   const known = candidate && inspection?.source === source ? inspection : null
   const checked =
@@ -83,7 +97,7 @@ export function useComposeSource(
     known.inputRevision === inputRevision &&
     known.trustRevision === trustRevision
   return {
-    knownTarget: known?.target ?? null,
+    knownTarget: known?.knownTarget ?? null,
     target: checked ? known.target : null,
     diagnostic: checked ? known.error : undefined,
     inputRevision

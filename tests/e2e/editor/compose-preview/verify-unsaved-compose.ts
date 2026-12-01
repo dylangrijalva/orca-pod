@@ -31,7 +31,7 @@ export async function verifyUnsavedCompose(page: Page, project: string): Promise
   await page.keyboard.insertText('X')
   try {
     await expect(annotation).toContainText(/@Preview\(name\s*=\s*"XHarbor"/)
-    await expect.poll(names).toEqual(before.filter((name) => name !== 'Harbor'))
+    await expect.poll(names).toEqual(before)
     await expect(canvas.getByRole('status')).toContainText('Unsaved edits are excluded.')
     expect(readFileSync(source, 'utf8')).toBe(saved)
   } finally {

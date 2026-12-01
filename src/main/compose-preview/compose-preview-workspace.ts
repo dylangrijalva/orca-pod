@@ -9,6 +9,27 @@ import { resolveLocalProjectRuntimeForWorktreeId } from '../workspaces/execution
 import { isDescendantOrEqualExact } from '../filesystem/local-file-io/filesystem-path-containment'
 import { resolveComposeSource } from './source-model'
 
+export async function resolvePreviewWorkspace(
+  store: Store,
+  runtime: OrcaRuntimeService,
+  worktreeId: string,
+  signal?: AbortSignal
+) {
+  const workspace = await runtime.showManagedWorktree(`id:${worktreeId}`, LOCAL_EXECUTION_HOST_ID)
+  signal?.throwIfAborted()
+  const host = resolveLocalProjectRuntimeForWorktreeId(store, worktreeId)
+  if (
+    workspace.hostId !== LOCAL_EXECUTION_HOST_ID ||
+    workspace.runtimeOwnerEnvironmentId ||
+    host?.status === 'repair-required' ||
+    host?.runtime.kind === 'wsl' ||
+    /^(?:\\\\|\/\/)/.test(workspace.path)
+  ) {
+    throw new Error('Compose previews require a native local Android workspace.')
+  }
+  return { workspace, root: await realpath(workspace.path) }
+}
+
 export async function resolvePreviewTarget(
   store: Store,
   runtime: OrcaRuntimeService,
@@ -16,26 +37,11 @@ export async function resolvePreviewTarget(
   buffer?: string,
   signal?: AbortSignal
 ) {
-  const workspace = await runtime.showManagedWorktree(
-    `id:${args.worktreeId}`,
-    LOCAL_EXECUTION_HOST_ID
-  )
-  signal?.throwIfAborted()
-  const host = resolveLocalProjectRuntimeForWorktreeId(store, args.worktreeId)
+  const { workspace, root } = await resolvePreviewWorkspace(store, runtime, args.worktreeId, signal)
   if (
-    workspace.hostId !== LOCAL_EXECUTION_HOST_ID ||
-    workspace.runtimeOwnerEnvironmentId ||
-    host?.status === 'repair-required' ||
-    host?.runtime.kind === 'wsl' ||
-    /^(?:\\\\|\/\/)/.test(workspace.path) ||
-    /^(?:\\\\|\/\/)/.test(args.sourcePath)
-  ) {
-    throw new Error('Compose previews require a native local Android workspace.')
-  }
-  const root = await realpath(workspace.path)
-  if (
-    !isDescendantOrEqualExact(args.sourcePath, workspace.path) &&
-    !isDescendantOrEqualExact(args.sourcePath, root)
+    /^(?:\\\\|\/\/)/.test(args.sourcePath) ||
+    (!isDescendantOrEqualExact(args.sourcePath, workspace.path) &&
+      !isDescendantOrEqualExact(args.sourcePath, root))
   ) {
     throw new Error('Source is outside this workspace.')
   }

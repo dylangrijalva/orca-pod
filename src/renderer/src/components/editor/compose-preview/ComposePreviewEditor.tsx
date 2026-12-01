@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ComposePreviewToolbar } from './ComposePreviewToolbar'
 import { Button } from '@/components/ui/button'
+import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { SecuritySurface } from '@/components/ui/security-surface'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { ResizeHandle } from '@/components/pane-resize/PaneSplitResizeHandle'
@@ -101,10 +102,12 @@ export function ComposePreviewEditor({
     () => ({ worktreeId: file.worktreeId, sourcePath: file.filePath, variant }),
     [file.worktreeId, file.filePath, variant]
   )
+  const dirty = file.isDirty || buffer !== saved || file.externalMutation === 'changed'
   const { knownTarget, target, inputRevision, diagnostic } = useComposeSource(
     api,
     source,
     buffer,
+    dirty,
     trustRevision
   )
   const projectKey =
@@ -131,10 +134,9 @@ export function ComposePreviewEditor({
     [api, source]
   )
 
-  const dirty = file.isDirty || buffer !== saved || file.externalMutation === 'changed'
   const open = mode !== 'code'
-  const hasDeclarations = !!target?.declarations.length
-  const showCanvas = open && hasDeclarations
+  const hasDeclarations = !!knownTarget?.declarations.length
+  const showCanvas = open && knownTarget && hasDeclarations
   const renderScope =
     api && knownTarget?.trusted && knownTarget.variant && knownTarget.declarations.length > 0
       ? JSON.stringify([
@@ -214,18 +216,9 @@ export function ComposePreviewEditor({
     })
   }
 
-  const cards =
-    render.snapshot?.result.cards.filter((card) =>
-      target?.declarations.some(
-        (declaration) =>
-          declaration.selector === card.selector &&
-          (declaration.annotationKey && card.annotationKey
-            ? declaration.annotationKey === card.annotationKey
-            : !render.stale)
-      )
-    ) ?? []
+  const cards = render.snapshot?.result.cards ?? []
   const error = actionError || render.error || diagnostic
-  const needsVariant = !!target && (target.requiresVariantSelection || !target.variant)
+  const needsVariant = knownTarget?.requiresVariantSelection || !knownTarget?.variant
   return (
     <div className="flex h-full min-h-0 flex-col">
       {hasDeclarations && (
@@ -273,7 +266,7 @@ export function ComposePreviewEditor({
             style={{ flex: mode === 'split' ? `${1 - ratio} 1 0%` : '1 1 0%' }}
           >
             <ComposePreviewToolbar
-              target={target}
+              target={knownTarget}
               pending={render.pending}
               onRefresh={refresh}
               onVariant={(v) => {
@@ -289,12 +282,13 @@ export function ComposePreviewEditor({
               aria-live="polite"
               className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs text-muted-foreground"
             >
+              {render.pending && <LoadingSpinner className="size-4" />}
               {needsVariant
                 ? t(
                     'composePreview.selectBeforeBuild',
                     'Choose a build variant to render this file.'
                   )
-                : !target.trusted
+                : !knownTarget.trusted
                   ? t(
                       'composePreview.requiresTrust',
                       'Rendering runs this project’s Gradle build and preview code.'
@@ -315,7 +309,7 @@ export function ComposePreviewEditor({
                           : null}
               {render.stale && t('composePreview.stale', 'Out of date.')}
               {dirty && t('composePreview.unsaved', 'Unsaved edits are excluded.')}
-              {dirty && target.trusted && !needsVariant && (
+              {dirty && knownTarget.trusted && !needsVariant && (
                 <Button
                   variant="outline"
                   size="xs"
@@ -331,11 +325,11 @@ export function ComposePreviewEditor({
                 </Button>
               )}
             </div>
-            {!target.trusted && !needsVariant && (
+            {!knownTarget.trusted && !needsVariant && (
               <SecuritySurface>
                 <div className="flex flex-wrap items-center gap-2 px-3 pb-3">
-                  <code className="break-all text-xs">{target.projectRoot}</code>
-                  <Button size="xs" onClick={() => void trust()}>
+                  <code className="break-all text-xs">{knownTarget.projectRoot}</code>
+                  <Button size="xs" disabled={!target} onClick={() => void trust()}>
                     {t('composePreview.trust', 'Review project trust')}
                   </Button>
                 </div>
@@ -363,20 +357,27 @@ export function ComposePreviewEditor({
             {cards.length > 0 && (
               <ComposePreviewGallery
                 cards={cards}
-                declarations={target.declarations}
+                declarations={target?.declarations ?? []}
                 onSource={reveal}
               />
             )}
-            {target.trusted && render.snapshot && !cards.length && !render.pending && !error && (
-              <p className="px-3 text-xs text-muted-foreground">
-                {render.stale
-                  ? t(
-                      'composePreview.changedDeclarations',
-                      'The saved preview declarations changed. Refresh after saving.'
-                    )
-                  : t('composePreview.noResults', 'The saved file produced no matching previews.')}
-              </p>
-            )}
+            {knownTarget.trusted &&
+              render.snapshot &&
+              !cards.length &&
+              !render.pending &&
+              !error && (
+                <p className="px-3 text-xs text-muted-foreground">
+                  {render.stale
+                    ? t(
+                        'composePreview.changedDeclarations',
+                        'The saved preview declarations changed. Refresh after saving.'
+                      )
+                    : t(
+                        'composePreview.noResults',
+                        'The saved file produced no matching previews.'
+                      )}
+                </p>
+              )}
           </section>
         )}
       </div>

@@ -16,6 +16,7 @@ export function registerLazyComposePreviewHandlers(
 ): void {
   registerLazyIpcHandleGroup(
     [
+      'composePreview:list',
       'composePreview:inspect',
       'composePreview:trust',
       'composePreview:render',
