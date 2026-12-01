@@ -14,6 +14,24 @@ import { markSimulatorDeviceBooted } from './emulator-device-state'
 import { emulatorListDevicesErrorText } from '../session/emulator-pane-error-copy'
 import type { SimulatorDeviceRow } from '../session/emulator-pane-types'
 
+async function listPaneDevices(
+  worktreeId: string,
+  androidOnly: boolean
+): Promise<SimulatorDeviceRow[]> {
+  const target = emulatorRuntimeTarget(worktreeId)
+  const raw = await callRuntimeRpc<RawEmulatorDevice[]>(target, 'emulator.listDevices', {})
+  const list = toSimulatorDeviceRows(
+    androidOnly ? raw.filter((row) => row.backend === 'android') : raw
+  )
+  if (androidOnly && !list.length) {
+    const { android } = await callRuntimeRpc<{
+      android: Parameters<typeof emulatorMessageText>[0]
+    }>(target, 'emulator.availability', {})
+    throw new Error(emulatorMessageText(android))
+  }
+  return list
+}
+
 export function useEmulatorDeviceInventory(
   worktreeId: string,
   mountedRef: RefObject<boolean>,
@@ -27,20 +45,7 @@ export function useEmulatorDeviceInventory(
     async (bootedTarget?: string | null) => {
       const generation = ++refreshGeneration.current
       try {
-        const raw = await callRuntimeRpc<RawEmulatorDevice[]>(
-          emulatorRuntimeTarget(worktreeId),
-          'emulator.listDevices',
-          {}
-        )
-        const list = toSimulatorDeviceRows(
-          androidOnly ? raw.filter((row) => row.backend === 'android') : raw
-        )
-        if (androidOnly && !list.length) {
-          const { android } = await callRuntimeRpc<{
-            android: Parameters<typeof emulatorMessageText>[0]
-          }>(emulatorRuntimeTarget(worktreeId), 'emulator.availability', {})
-          throw new Error(emulatorMessageText(android))
-        }
+        const list = await listPaneDevices(worktreeId, androidOnly)
         const next = androidOnly ? list : markSimulatorDeviceBooted(list, bootedTarget)
         if (!mountedRef.current || generation !== refreshGeneration.current) {
           return next

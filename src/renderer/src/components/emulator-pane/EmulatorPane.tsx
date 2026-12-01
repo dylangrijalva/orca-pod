@@ -107,14 +107,13 @@ export default function EmulatorPane({
   }
   const stoppableDevice =
     selected?.runtime === 'emulator' && selected.instanceId === targetInstanceId ? selected : null
-  const stop = async (restart = false) => {
+  const stop = (restart = false) => {
     if (!targetInstanceId || !stoppableDevice || (restart && !stoppableDevice.avdName)) {
       return
     }
     setOperation(restart ? 'restarting' : 'stopping')
-    try {
-      if (restart) {
-        await callRuntimeRpc(
+    const action = restart
+      ? callRuntimeRpc(
           { kind: 'local' },
           'emulator.attach',
           {
@@ -127,14 +126,9 @@ export default function EmulatorPane({
             focus: false
           },
           { timeoutMs: EMULATOR_ATTACH_RPC_TIMEOUT_MS }
-        )
-        void refreshDevices()
-      } else {
-        await shutdown(targetInstanceId)
-      }
-    } finally {
-      setOperation(null)
-    }
+        ).then(() => refreshDevices())
+      : shutdown(targetInstanceId)
+    run(action.finally(() => setOperation(null)))
   }
   const statusLabels = {
     stopping: t('emulator.sidebar.stopping', 'Stopping…'),
@@ -193,8 +187,8 @@ export default function EmulatorPane({
           onSelect={select}
           onRefresh={() => void refreshDevices()}
           onConnect={() => selected && select(selected.instanceId ?? selected.udid)}
-          onShutdown={() => run(stop())}
-          onRestart={() => run(stop(true))}
+          onShutdown={() => stop()}
+          onRestart={() => stop(true)}
           onCapture={() => pane.current && run(captureAndroidFrame(pane.current, displayName))}
           onButton={(button) => run(sendButton(button))}
           onRotate={() => run(sendRotate())}
