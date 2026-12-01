@@ -6,6 +6,7 @@ import { RuntimeEmulatorAttach } from './runtime-emulator-attach'
 
 const agentAndroid: EmulatorSessionInfo = {
   deviceUdid: 'emulator-5554',
+  instanceId: 'android-instance:emulator-5554:1:01234567-89ab-cdef-0123-456789abcdef',
   streamUrl: 'scrcpy://emulator-5554',
   wsUrl: '',
   backend: 'android'
@@ -13,7 +14,11 @@ const agentAndroid: EmulatorSessionInfo = {
 
 /** A workspace whose agent attached an Android emulator, whose stream may have exited since;
  *  `late`: the agent attaches only while the desktop's attach is listing devices. */
-function agentWorkspace(reusable: boolean, late = false) {
+function agentWorkspace(
+  reusable: boolean,
+  late = false,
+  resolveEmulatorWorkspaceId = async (selector: string) => selector
+) {
   const stopped: string[] = []
   let agentAttached = !late
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a fake of only the bridge calls attach makes on these paths.
@@ -41,7 +46,7 @@ function agentWorkspace(reusable: boolean, late = false) {
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a fake of only the host calls attach makes.
   const host = {
     getSettings: () => ({}),
-    resolveEmulatorWorkspaceId: async (selector: string) => selector
+    resolveEmulatorWorkspaceId
   } as unknown as RuntimeEmulatorCommandHost
   const attach = new RuntimeEmulatorAttach(
     host,
@@ -52,6 +57,27 @@ function agentWorkspace(reusable: boolean, late = false) {
 }
 
 describe('a backend-limited emulator attach', () => {
+  it('restores a settled workspace while a different workspace is still attaching', async () => {
+    const slow = Promise.withResolvers<string>()
+    const { attach } = agentWorkspace(true, false, async (selector) =>
+      selector === 'slow' ? slow.promise : selector
+    )
+    const background = attach.attach({ worktree: 'slow' })
+    try {
+      await attach.attach({ worktree: 'ready' })
+      const restored = await attach.attach({
+        worktree: 'ready',
+        device: agentAndroid.instanceId,
+        backend: 'android',
+        restoreOnly: true
+      })
+      expect(restored.info?.instanceId).toBe(agentAndroid.instanceId)
+    } finally {
+      slow.resolve('slow')
+      await background
+    }
+  })
+
   it.each([true, false])(
     "never switches away another backend's session (stream live: %s)",
     async (reusable) => {

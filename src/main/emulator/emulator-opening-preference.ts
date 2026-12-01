@@ -27,7 +27,7 @@ export function emulatorDevicePreference(device: EmulatorDevice): EmulatorDevice
   }
 }
 
-export function rememberEmulatorDevice(
+function rememberEmulatorDevice(
   device: EmulatorDevice,
   recent: EmulatorDevicePreference[]
 ): EmulatorDevicePreference[] {
@@ -91,7 +91,7 @@ export function resolveEmulatorOpeningPreference(
     : { device: candidate.instanceId ?? candidate.id }
 }
 
-export function rememberWorkspaceAvd(
+function rememberWorkspaceAvd(
   previous: NonNullable<GlobalSettings['mobileEmulatorWorkspaceAvds']>,
   worktreeId: string | undefined,
   session: EmulatorSessionInfo
@@ -105,4 +105,29 @@ export function rememberWorkspaceAvd(
   }
   const other = previous.filter((entry) => entry.worktreeId !== worktreeId)
   return avdName ? [{ worktreeId, avdName }, ...other].slice(0, 100) : other
+}
+
+type AttachPreferences = Pick<
+  GlobalSettings,
+  'mobileEmulatorRecentDevices' | 'mobileEmulatorWorkspaceAvds'
+>
+
+export function emulatorAttachPreferenceUpdates(
+  current: AttachPreferences,
+  selectedDevice: EmulatorDevice | undefined,
+  worktreeId: string | undefined,
+  session: EmulatorSessionInfo
+): AttachPreferences | undefined {
+  const updates: AttachPreferences = {}
+  if (selectedDevice) {
+    updates.mobileEmulatorRecentDevices = rememberEmulatorDevice(
+      selectedDevice,
+      current.mobileEmulatorRecentDevices ?? []
+    )
+  }
+  const avds = rememberWorkspaceAvd(current.mobileEmulatorWorkspaceAvds ?? [], worktreeId, session)
+  if (avds) {
+    updates.mobileEmulatorWorkspaceAvds = avds
+  }
+  return selectedDevice || avds ? updates : undefined
 }

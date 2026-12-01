@@ -4,8 +4,7 @@ import { isAndroidInstanceId } from '../../emulator/android/android-instance-ide
 import { emulatorFailureText } from '../../../shared/emulator/emulator-failure-copy'
 import { resolveDefaultAttachDevice } from '../../emulator/emulator-default-attach-device'
 import {
-  rememberEmulatorDevice,
-  rememberWorkspaceAvd,
+  emulatorAttachPreferenceUpdates,
   resolveEmulatorOpeningPreference
 } from '../../emulator/emulator-opening-preference'
 import type { RuntimeEmulatorCommandHost } from './runtime-emulator-commands'
@@ -60,7 +59,10 @@ export class RuntimeEmulatorAttach {
   private choiceGeneration = 0
   private requestNumber = 0
   private unresolvedRequests = 0
-  private readonly latestByWorkspace = new Map<string, { ticket: number; restoreOnly: boolean }>()
+  private readonly latestByWorkspace = new Map<
+    string,
+    { ticket: number; restoreOnly: boolean; pending: boolean }
+  >()
   constructor(
     private readonly host: RuntimeEmulatorCommandHost,
     private readonly requireBridge: () => EmulatorBridge,
@@ -101,26 +103,13 @@ export class RuntimeEmulatorAttach {
         return
       }
       try {
-        const current = this.host.getSettings()
-        const updates: Pick<
-          typeof current,
-          'mobileEmulatorRecentDevices' | 'mobileEmulatorWorkspaceAvds'
-        > = {}
-        if (selectedDevice && choiceGeneration === this.choiceGeneration) {
-          updates.mobileEmulatorRecentDevices = rememberEmulatorDevice(
-            selectedDevice,
-            current.mobileEmulatorRecentDevices ?? []
-          )
-        }
-        const saved = rememberWorkspaceAvd(
-          current.mobileEmulatorWorkspaceAvds ?? [],
+        const updates = emulatorAttachPreferenceUpdates(
+          this.host.getSettings(),
+          choiceGeneration === this.choiceGeneration ? selectedDevice : undefined,
           worktreeId,
           info
         )
-        if (saved) {
-          updates.mobileEmulatorWorkspaceAvds = saved
-        }
-        if (Object.keys(updates).length) {
+        if (updates) {
           this.host.updateEmulatorSettings(updates)
         }
       } catch (error) {
@@ -141,8 +130,10 @@ export class RuntimeEmulatorAttach {
           return { attached: false }
         }
         const current = bridge.getActiveForWorktree(worktreeId)
+        const latest = this.latestByWorkspace.get(worktreeId)
         if (
-          this.latestByWorkspace.has(worktreeId) ||
+          latest?.pending ||
+          (latest && latest.ticket > ticket) ||
           (current && current.instanceId !== params.device)
         ) {
           return { attached: false }
@@ -151,7 +142,11 @@ export class RuntimeEmulatorAttach {
       if (worktreeId) {
         const previous = this.latestByWorkspace.get(worktreeId)
         if (!previous || previous.restoreOnly || previous.ticket < ticket) {
-          this.latestByWorkspace.set(worktreeId, { ticket, restoreOnly: !!params.restoreOnly })
+          this.latestByWorkspace.set(worktreeId, {
+            ticket,
+            restoreOnly: !!params.restoreOnly,
+            pending: true
+          })
         }
       }
       assertCurrent()
@@ -308,6 +303,10 @@ export class RuntimeEmulatorAttach {
       }
       return { attached: true, info }
     } finally {
+      const latest = worktreeId && this.latestByWorkspace.get(worktreeId)
+      if (latest && latest.ticket === ticket) {
+        latest.pending = false
+      }
       if (--this.unresolvedRequests === 0) {
         this.latestByWorkspace.clear()
       }
