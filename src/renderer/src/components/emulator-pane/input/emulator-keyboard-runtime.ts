@@ -5,11 +5,13 @@ import { emulatorRuntimeTarget } from '@/lib/simulator/runtime/emulator-runtime-
 export async function typeEmulatorText(
   worktreeId: string,
   text: string,
+  device: string,
   paste = false
 ): Promise<unknown> {
   return callRuntimeRpc(emulatorRuntimeTarget(worktreeId), 'emulator.type', {
     ...(paste ? { paste: true } : {}),
     text,
+    device,
     worktree: worktreeId
   })
 }

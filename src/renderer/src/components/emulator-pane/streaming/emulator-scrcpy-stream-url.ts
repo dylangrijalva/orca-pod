@@ -1,4 +1,4 @@
-// Android sessions stream H.264 over scrcpy://<serial>; iOS uses an MJPEG http URL.
+// Android sessions stream H.264 over an opaque scrcpy:// stream handle; iOS uses an MJPEG http URL.
 const SCRCPY_PREFIX = 'scrcpy://'
 
 export function scrcpyDeviceIdFromStreamUrl(streamUrl: string | undefined): string | null {

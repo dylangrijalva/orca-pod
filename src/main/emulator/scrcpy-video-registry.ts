@@ -1,11 +1,13 @@
+import { randomUUID } from 'node:crypto'
 import type { ScrcpyVideoMeta } from './android/scrcpy-video-frame-parser'
 import type { ScrcpyControlTarget } from './android/scrcpy-stream-session'
 
 // Cache metadata, decoder config, and the current GOP for late subscribers. The entry also
 // holds the session's control channel so input reaches the server that produces the video.
 
-// Bound high-motion replay caches while retaining their leading keyframe.
+// A late decoder can only replay a complete run from a keyframe.
 const MAX_GOP_FRAMES = 120
+const MAX_GOP_BYTES = 8 * 1024 * 1024
 
 export type ScrcpyVideoFrameMessage = {
   config: boolean
@@ -23,19 +25,47 @@ export type ScrcpyVideoEvent =
 export type ScrcpyVideoSubscriber = (event: ScrcpyVideoEvent) => void
 
 type RegistryEntry = {
+  serial: string
+  instanceId?: string
   meta?: ScrcpyVideoMeta
   config?: ScrcpyVideoFrameMessage
   gop: ScrcpyVideoFrameMessage[]
+  gopBytes: number
   subscribers: Set<ScrcpyVideoSubscriber>
   close: () => void
+  setVideoPaused?: (paused: boolean) => void
   control?: ScrcpyControlTarget
 }
 
-class ScrcpyVideoRegistry {
+export class ScrcpyVideoRegistry {
   private readonly entries = new Map<string, RegistryEntry>()
 
-  register(deviceId: string, close: () => void): void {
-    this.entries.set(deviceId, { subscribers: new Set(), gop: [], close })
+  register(
+    serial: string,
+    instanceId: string | undefined,
+    close: () => void,
+    setVideoPaused?: (paused: boolean) => void
+  ): string {
+    const streamId = randomUUID()
+    this.entries.set(streamId, {
+      serial,
+      instanceId,
+      subscribers: new Set(),
+      gop: [],
+      gopBytes: 0,
+      close,
+      setVideoPaused
+    })
+    return streamId
+  }
+
+  controlForDevice(serial: string, instanceId?: string): ScrcpyControlTarget | null {
+    for (const entry of this.entries.values()) {
+      if (entry.serial === serial && (!instanceId || instanceId === entry.instanceId)) {
+        return entry.control ?? null
+      }
+    }
+    return null
   }
 
   attachControl(deviceId: string, control: ScrcpyControlTarget): void {
@@ -67,14 +97,19 @@ class ScrcpyVideoRegistry {
     }
     if (frame.config) {
       entry.config = frame
-    } else if (frame.keyFrame) {
-      entry.gop = [frame]
-    } else if (entry.gop.length > 0) {
-      // Cache deltas only after a keyframe; pre-keyframe deltas are still delivered live.
-      entry.gop.push(frame)
-      // Preserve the leading keyframe when bounding the cache.
-      if (entry.gop.length > MAX_GOP_FRAMES) {
-        entry.gop.splice(1, 1)
+      entry.gop = []
+      entry.gopBytes = 0
+    } else if (frame.keyFrame || entry.gop.length > 0) {
+      if (frame.keyFrame) {
+        entry.gop = []
+        entry.gopBytes = 0
+      }
+      entry.gopBytes += frame.bytes.byteLength
+      if (entry.gop.length < MAX_GOP_FRAMES && entry.gopBytes <= MAX_GOP_BYTES) {
+        entry.gop.push(frame)
+      } else {
+        entry.gop = []
+        entry.gopBytes = 0
       }
     }
     for (const subscriber of entry.subscribers) {
@@ -98,7 +133,12 @@ class ScrcpyVideoRegistry {
       subscriber({ type: 'frame', frame })
     }
     entry.subscribers.add(subscriber)
-    return () => entry.subscribers.delete(subscriber)
+    entry.setVideoPaused?.(false)
+    return () => {
+      if (entry.subscribers.delete(subscriber) && entry.subscribers.size === 0) {
+        entry.setVideoPaused?.(true)
+      }
+    }
   }
 
   stop(deviceId: string): void {

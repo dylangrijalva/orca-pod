@@ -30,6 +30,7 @@ type EmulatorVideoApi = {
 const H264_CODEC = 'avc1.640028'
 // ~130 ms of backlog at 60 fps; a fresh connection starts with a new description and IDR.
 const AVCC_MAX_DECODE_QUEUE = 8
+const ANDROID_MAX_DECODE_QUEUE = 120
 const AVCC_MAX_RESYNCS = 3
 const AVCC_RESYNC_WINDOW_MS = 10_000
 
@@ -100,8 +101,9 @@ export function useEmulatorVideoStream(
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d') ?? null
     if (canvas) {
-      const context = canvas.getContext('2d')
-      context?.clearRect(0, 0, canvas.width, canvas.height)
+      canvas.width = 0
+      canvas.height = 0
+      canvas.removeAttribute('data-emulator-video-frame')
     }
 
     const decoder = new DecoderCtor({
@@ -114,6 +116,7 @@ export function useEmulatorVideoStream(
           }
           reportSize(frame.displayWidth, frame.displayHeight)
           ctx.drawImage(frame, 0, 0)
+          canvas.dataset.emulatorVideoFrame = ''
         }
         frame.close()
       },
@@ -194,6 +197,7 @@ export function useEmulatorVideoStream(
       }
       configBytes = null
       if (canvas) {
+        canvas.removeAttribute('data-emulator-video-frame')
         canvas.width = 0
         canvas.height = 0
       }
@@ -266,16 +270,19 @@ export function useEmulatorVideoStream(
       if (decoder.state === 'closed') {
         return
       }
-      if (avcc) {
-        if (waitingForKeyFrame && !msg.keyFrame) {
-          return
-        }
-        if (decoder.decodeQueueSize >= AVCC_MAX_DECODE_QUEUE) {
-          resyncFromNewConnection()
-          return
-        }
-        waitingForKeyFrame = false
+      if (waitingForKeyFrame && !msg.keyFrame) {
+        return
       }
+      if (avcc && decoder.decodeQueueSize >= AVCC_MAX_DECODE_QUEUE) {
+        resyncFromNewConnection()
+        return
+      }
+      if (!avcc && decoder.decodeQueueSize >= ANDROID_MAX_DECODE_QUEUE) {
+        // The next IDR can be decoded independently after a skipped Android delta.
+        waitingForKeyFrame = true
+        return
+      }
+      waitingForKeyFrame = false
       let chunkData = data
       if (msg.keyFrame && configBytes) {
         chunkData = new Uint8Array(configBytes.length + data.length)

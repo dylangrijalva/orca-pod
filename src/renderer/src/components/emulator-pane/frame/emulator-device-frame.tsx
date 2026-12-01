@@ -86,13 +86,21 @@ export function EmulatorDeviceFrame({
     setStreamError(false)
     setStreamSize(null)
   }
-  const canInteract = isLive && !loading && !streamError
+  const windowVisibleForStream = useEmulatorStreamWindowVisible()
+  const canInteract = isActive && windowVisibleForStream && isLive && !loading && !streamError
   const scrcpyDeviceId = scrcpyDeviceIdFromStreamUrl(previewUrl)
   const controlStream = useEmulatorControlStream(wsUrl, canInteract, scrcpyDeviceId)
   const { connected, reportedOrientation, sendTouch } = controlStream
   const visualStreamGeometry = useMemo(
-    () => resolveVisualStreamGeometry(streamSize, visualOrientation, reportedOrientation),
-    [reportedOrientation, streamSize, visualOrientation]
+    () =>
+      scrcpyDeviceId && streamSize
+        ? {
+            size: streamSize,
+            aspectRatio: streamSize.width / streamSize.height,
+            streamRotation: 0 as const
+          }
+        : resolveVisualStreamGeometry(streamSize, visualOrientation, reportedOrientation),
+    [reportedOrientation, scrcpyDeviceId, streamSize, visualOrientation]
   )
   // serve-sim takes touches in raw panel coordinates, so input undoes the picture's turn.
   const inputRotation = scrcpyDeviceId ? 0 : visualStreamGeometry.streamRotation
@@ -105,7 +113,7 @@ export function EmulatorDeviceFrame({
     keyboardProxyRef,
     onKeyboardProxyCompositionEnd,
     onKeyboardProxyInput
-  } = useEmulatorScreenKeyboard({ ...controlStream, canInteract, worktreeId })
+  } = useEmulatorScreenKeyboard({ ...controlStream, canInteract, worktreeId, deviceId })
 
   const mapEventToScreenPoint = useCallback(
     (event: ScreenCoordinateEvent): EmulatorScreenPoint | null =>
@@ -135,11 +143,13 @@ export function EmulatorDeviceFrame({
       if (liveTouchRef.current && point) {
         void sendTouch(buildEmulatorGesturePoint(point, 'end', liveTouchEdgeRef.current))
       }
+      pointerSamplesRef.current = null
+      activePointerIdRef.current = null
       liveTouchRef.current = false
       liveTouchEdgeRef.current = undefined
       lastTouchPointRef.current = null
     },
-    [sendTouch]
+    [canInteract, sendTouch]
   )
 
   const handlePointerDown = useCallback(
@@ -316,7 +326,6 @@ export function EmulatorDeviceFrame({
   }, [onStreamLost])
 
   // Park inactive tabs and hidden windows to avoid frame IPC/decode churn, including over SSH, without detaching sessions.
-  const windowVisibleForStream = useEmulatorStreamWindowVisible()
   const showStream = isActive && isLive && windowVisibleForStream && Boolean(previewUrl)
   const streamAspectRatio = streamSize ? streamSize.width / streamSize.height : 9 / 19
   // Physical orientation follows successful rotate requests even if portrait-locked apps keep portrait pixels.

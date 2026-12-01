@@ -34,6 +34,7 @@ type UseEmulatorScreenKeyboardArgs = {
   scrcpyKeyboard: ScrcpyKeyboard | null
   sendKeyboardFrames: (frames: ServeSimKeyboardFrame[]) => boolean
   worktreeId: string
+  deviceId?: string
 }
 
 export function useEmulatorScreenKeyboard({
@@ -41,7 +42,8 @@ export function useEmulatorScreenKeyboard({
   canInteract,
   scrcpyKeyboard,
   sendKeyboardFrames,
-  worktreeId
+  worktreeId,
+  deviceId
 }: UseEmulatorScreenKeyboardArgs) {
   const captureActiveRef = useRef(false)
   const pasteRequestIdRef = useRef(0)
@@ -61,9 +63,10 @@ export function useEmulatorScreenKeyboard({
         captureActiveRef.current && sendKeyboardFrames(frames)
           ? (frames.length - 1) * KEYBOARD_FRAME_DELAY_MS
           : null,
-      typeText: (text) => typeEmulatorText(worktreeId, text)
+      typeText: (text) =>
+        deviceId ? typeEmulatorText(worktreeId, text, deviceId) : Promise.resolve(false)
     }),
-    [sendKeyboardFrames, worktreeId]
+    [deviceId, sendKeyboardFrames, worktreeId]
   )
   const { physicalDeadKeyRef, keyboardProxyRef, ...keyboardProxyHandlers } =
     useEmulatorKeyboardProxy({
@@ -273,10 +276,15 @@ export function useEmulatorScreenKeyboard({
       const paste = pasteTextIntoEmulator({
         send: scrcpyKeyboard
           ? scrcpyKeyboard.pasteText
-          : (value) =>
-              typeEmulatorText(worktreeId, value, true)
-                .then(() => true)
-                .catch(() => false),
+          : async (value) => {
+              if (!deviceId) {
+                return false
+              }
+              return typeEmulatorText(worktreeId, value, deviceId, true).then(
+                () => true,
+                () => false
+              )
+            },
         text
       })
       void paste.then((result) => {
@@ -285,7 +293,7 @@ export function useEmulatorScreenKeyboard({
         }
       })
     },
-    [canInteract, cancelActivePaste, scrcpyKeyboard, worktreeId]
+    [canInteract, cancelActivePaste, deviceId, scrcpyKeyboard, worktreeId]
   )
 
   return {

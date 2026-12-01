@@ -10,6 +10,9 @@ export type StartAndroidStreamParams = {
   runner: AndroidCommandRunner
   sdk: AndroidSdkPaths
   serial: string
+  instanceId?: string
+  transportId?: string
+  signal: AbortSignal
   jarPath: string
   maxSize?: number
 }
@@ -28,37 +31,52 @@ export const startAndroidStreamSession: StartAndroidStream = async ({
   runner,
   sdk,
   serial,
+  instanceId,
+  transportId,
+  signal,
   jarPath,
   maxSize
 }) => {
   let session: ScrcpyStreamSession | null = null
   // Register before startup so early config/keyframes enter the replay cache.
-  scrcpyVideoRegistry.register(serial, () => session?.close())
+  const streamId = scrcpyVideoRegistry.register(
+    serial,
+    instanceId,
+    () => session?.close(),
+    (paused) => session?.setVideoPaused(paused)
+  )
   try {
     session = await ScrcpyStreamSession.start(
-      { runner, sdk, serial, localJarPath: jarPath, maxSize },
+      { runner, sdk, serial, transportId, signal, localJarPath: jarPath, maxSize },
       {
-        onMeta: (meta) => scrcpyVideoRegistry.pushMeta(serial, meta),
+        onMeta: (meta) => scrcpyVideoRegistry.pushMeta(streamId, meta),
         onFrame: (frame) =>
-          scrcpyVideoRegistry.pushFrame(serial, {
+          scrcpyVideoRegistry.pushFrame(streamId, {
             config: frame.config,
             keyFrame: frame.keyFrame,
             pts: frame.pts.toString(),
             bytes: toArrayBuffer(frame.data)
           }),
-        onError: () => scrcpyVideoRegistry.stop(serial),
-        onClose: () => scrcpyVideoRegistry.stop(serial)
+        onError: () => scrcpyVideoRegistry.stop(streamId),
+        onClose: () => scrcpyVideoRegistry.stop(streamId)
       }
     )
   } catch (error) {
-    scrcpyVideoRegistry.stop(serial)
+    scrcpyVideoRegistry.stop(streamId)
     throw error
   }
-  scrcpyVideoRegistry.attachControl(serial, session)
+  scrcpyVideoRegistry.attachControl(streamId, session)
 
   let closed = false
   return {
-    info: androidStreamSessionInfo(serial),
+    info: {
+      deviceUdid: serial,
+      instanceId,
+      streamUrl: `scrcpy://${streamId}`,
+      wsUrl: '',
+      streamCodec: 'h264',
+      backend: 'android'
+    },
     handle: {
       close: () => {
         if (closed) {
@@ -66,18 +84,8 @@ export const startAndroidStreamSession: StartAndroidStream = async ({
         }
         closed = true
         session?.close()
-        scrcpyVideoRegistry.stop(serial)
+        scrcpyVideoRegistry.stop(streamId)
       }
     }
-  }
-}
-
-export function androidStreamSessionInfo(serial: string): EmulatorSessionInfo {
-  return {
-    deviceUdid: serial,
-    streamUrl: `scrcpy://${serial}`,
-    wsUrl: '',
-    streamCodec: 'h264',
-    backend: 'android'
   }
 }

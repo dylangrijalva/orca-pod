@@ -1,15 +1,14 @@
 import type { ChildProcess } from 'node:child_process'
 import { spawnProcess } from '@orca/process-host'
+import { createOutputSink } from '@orca/process-host/bounded-output-sink'
+import { androidTransportArgs, runnerForAndroidTarget } from './android-instance-identity'
 import { connect, type Socket } from 'node:net'
 import { randomBytes } from 'node:crypto'
 import { RelayFrameBuffer } from '../../../shared/remote-runtime/relay/relay-frame-buffer'
 import type { AndroidCommandRunner } from './android-command-runner'
 import type { AndroidSdkPaths } from './android-sdk-discovery'
-import { ensureAdbOk } from './android-adb-result'
 import {
-  SCRCPY_DEVICE_JAR_PATH,
-  pushScrcpyServerArgs,
-  scrcpyForwardArgs,
+  deployScrcpyServer,
   scrcpyRemoveForwardArgs,
   startScrcpyServerArgs
 } from './scrcpy-server-deploy'
@@ -39,6 +38,8 @@ export type ScrcpyStreamOptions = {
   runner: AndroidCommandRunner
   sdk: AndroidSdkPaths
   serial: string
+  transportId?: string
+  signal: AbortSignal
   localJarPath: string
   localPort?: number
   maxSize?: number
@@ -52,9 +53,6 @@ export type ScrcpyControlTarget = {
   readonly uhidKeyboard?: boolean
 }
 
-// `am get-config` names the keyboard type (`-qwerty-`, or `-nokeys-` without a hardware keyboard).
-const UHID_KEYBOARD_PROBE = 'test -r /dev/uhid -a -w /dev/uhid && am get-config'
-
 function newScid(): string {
   // scrcpy expects a signed 32-bit scid formatted as eight hex digits.
   return (randomBytes(4).readUInt32BE(0) & 0x7fffffff).toString(16).padStart(8, '0')
@@ -66,6 +64,8 @@ export class ScrcpyStreamSession implements ScrcpyControlTarget {
   private controlSocket: Socket | null = null
   private readonly pendingVideo = new RelayFrameBuffer()
   private metaSeen = false
+  private controlReady = false
+  private forwardCreated = false
   private currentVideoSize: H264PictureSize | null = null
   private headerStripped = false
   private closed = false
@@ -93,12 +93,32 @@ export class ScrcpyStreamSession implements ScrcpyControlTarget {
     const scid = newScid()
     const port = options.localPort ?? DYNAMIC_FORWARD_PORT
     emulatorProbe('scrcpy.start', { serial: options.serial, port, scid })
-    const session = new ScrcpyStreamSession(options, callbacks, scid, port)
+    const session = new ScrcpyStreamSession(
+      { ...options, runner: runnerForAndroidTarget(options.runner, options) },
+      callbacks,
+      scid,
+      port
+    )
     try {
-      await session.deploy()
+      const deployed = await deployScrcpyServer(session.options, scid, port)
+      session.port = deployed.port
+      session.forwardCreated = true
+      session.uhidKeyboard = deployed.uhidKeyboard
+      options.signal.throwIfAborted()
       session.spawnServer()
       session.connectSockets()
-      await session.ready
+      const abort = () => session.fail('Android display startup was cancelled.')
+      options.signal.addEventListener('abort', abort, { once: true })
+      const timeout = setTimeout(
+        () => session.fail('Timed out connecting Android video and input.'),
+        15_000
+      )
+      try {
+        await session.ready
+      } finally {
+        clearTimeout(timeout)
+        options.signal.removeEventListener('abort', abort)
+      }
     } catch (error) {
       session.close()
       throw error
@@ -106,52 +126,24 @@ export class ScrcpyStreamSession implements ScrcpyControlTarget {
     return session
   }
 
-  private async deploy(): Promise<void> {
-    const { runner, sdk, serial, localJarPath } = this.options
-    // Probed once per session, next to the push, so key presses never spawn anything. Only a device
-    // that already has a hardware keyboard gets one: attaching the first would change its keyboard
-    // configuration and restart activities that don't handle it. Output, not exit status, decides,
-    // since adb shell before Android 7 always exits 0.
-    const [push, uhid] = await Promise.all([
-      runner(sdk.adb, pushScrcpyServerArgs(serial, localJarPath, SCRCPY_DEVICE_JAR_PATH)),
-      runner(sdk.adb, ['-s', serial, 'shell', UHID_KEYBOARD_PROBE])
-        .then((result) => /-qwerty-/.test(result.stdout))
-        .catch(() => false)
-    ])
-    ensureAdbOk(push, 'scrcpy server push')
-    this.uhidKeyboard = uhid
-    const forward = ensureAdbOk(
-      await runner(sdk.adb, scrcpyForwardArgs(serial, this.port, this.scid)),
-      'scrcpy port forward'
-    )
-    if (this.port === DYNAMIC_FORWARD_PORT) {
-      const allocated = Number.parseInt(forward.stdout.trim(), 10)
-      if (!Number.isFinite(allocated) || allocated <= 0) {
-        throw new Error('adb did not return a local scrcpy port')
-      }
-      this.port = allocated
-      emulatorProbe('scrcpy.forward.port', { serial, port: this.port })
-    }
-  }
-
   private spawnServer(): void {
     const { sdk, serial, maxSize } = this.options
     // The command runner's timeout is unsuitable for the long-running server.
     this.server = spawnProcess({
       program: sdk.adb,
-      args: startScrcpyServerArgs(serial, { scid: this.scid, maxSize }),
+      args: androidTransportArgs(
+        startScrcpyServerArgs(serial, { scid: this.scid, maxSize }),
+        this.options
+      ),
       stdio: ['ignore', 'pipe', 'pipe']
     })
-    let serverLog = ''
-    const capture = (chunk: Buffer): void => {
-      serverLog += chunk.toString()
-    }
-    this.server.stdout?.on('data', capture)
-    this.server.stderr?.on('data', capture)
+    const serverLog = createOutputSink(1_000, 'tail')
+    this.server.stdout?.on('data', serverLog.write)
+    this.server.stderr?.on('data', serverLog.write)
     this.server.on('error', (error) => this.fail(error.message))
     this.server.on('exit', (code) => {
-      emulatorProbe('scrcpy.server.exit', { code, log: serverLog.slice(0, 1000).trim() })
-      if (!this.metaSeen) {
+      emulatorProbe('scrcpy.server.exit', { code, log: serverLog.text().trim() })
+      if (!this.metaSeen || !this.controlReady) {
         this.fail('scrcpy server exited before the video stream started')
         return
       }
@@ -169,6 +161,7 @@ export class ScrcpyStreamSession implements ScrcpyControlTarget {
       return
     }
     const socket = connect(this.port, '127.0.0.1')
+    this.videoSocket = socket
     // error and close can both fire; settle once to avoid duplicate retry chains.
     let settled = false
     const retry = (): void => {
@@ -185,7 +178,7 @@ export class ScrcpyStreamSession implements ScrcpyControlTarget {
       setTimeout(() => this.openVideoSocket(attempt + 1), 100)
     }
     socket.once('data', (chunk: Buffer) => {
-      if (settled) {
+      if (settled || this.closed) {
         return
       }
       settled = true
@@ -194,6 +187,7 @@ export class ScrcpyStreamSession implements ScrcpyControlTarget {
       this.videoSocket = socket
       socket.on('data', (next: Buffer) => this.handleVideoChunk(next))
       socket.on('error', (error) => this.fail(error.message))
+      socket.once('close', () => this.fail('Android video connection closed.'))
       this.handleVideoChunk(chunk)
       this.openControlSocket()
     })
@@ -210,14 +204,12 @@ export class ScrcpyStreamSession implements ScrcpyControlTarget {
     const socket = connect(this.port, '127.0.0.1')
     // Touch messages are tiny; Nagle would hold them back behind unacknowledged writes.
     socket.setNoDelay(true)
-    socket.on('error', (error) =>
-      emulatorProbeError('scrcpy.control.fail', error, { serial: this.options.serial })
-    )
-    socket.on('close', () => {
-      if (this.controlSocket === socket) {
-        this.controlSocket = null
-      }
+    socket.once('connect', () => {
+      this.controlReady = true
+      this.checkReady()
     })
+    socket.on('error', (error) => this.fail(error.message))
+    socket.once('close', () => this.fail('Android input connection closed.'))
     // Device messages (UHID keyboard LED reports, clipboard) are unused; reading them keeps them from backing up.
     socket.on('data', () => {})
     this.controlSocket = socket
@@ -238,7 +230,6 @@ export class ScrcpyStreamSession implements ScrcpyControlTarget {
       buffer.discard(headerLen)
       this.headerStripped = true
     }
-    let shouldResolveReady = false
     if (!this.metaSeen) {
       if (buffer.length < 12) {
         return
@@ -248,7 +239,6 @@ export class ScrcpyStreamSession implements ScrcpyControlTarget {
       this.currentVideoSize = { width: meta.width, height: meta.height }
       emulatorProbe('scrcpy.meta', meta)
       this.callbacks.onMeta(meta)
-      shouldResolveReady = true
       buffer.discard(12)
     }
     // Route malformed frames through session teardown instead of throwing from the data listener.
@@ -259,16 +249,20 @@ export class ScrcpyStreamSession implements ScrcpyControlTarget {
       this.fail(error instanceof Error ? error.message : String(error))
       return
     }
-    if (shouldResolveReady) {
-      this.resolveReady?.()
-      this.resolveReady = null
-      this.rejectReady = null
-    }
+    this.checkReady()
     for (const frame of frames) {
       if (frame.config) {
         this.updateVideoSize(frame.data)
       }
       this.callbacks.onFrame(frame)
+    }
+  }
+
+  private checkReady(): void {
+    if (this.metaSeen && this.controlReady) {
+      this.resolveReady?.()
+      this.resolveReady = null
+      this.rejectReady = null
     }
   }
 
@@ -281,6 +275,14 @@ export class ScrcpyStreamSession implements ScrcpyControlTarget {
     }
     this.currentVideoSize = size
     emulatorProbe('scrcpy.video.size', { serial: this.options.serial, ...size })
+  }
+
+  setVideoPaused(paused: boolean): void {
+    if (paused) {
+      this.videoSocket?.pause()
+    } else {
+      this.videoSocket?.resume()
+    }
   }
 
   videoSize(): H264PictureSize | null {
@@ -318,9 +320,11 @@ export class ScrcpyStreamSession implements ScrcpyControlTarget {
     this.videoSocket?.destroy()
     this.controlSocket?.destroy()
     this.server?.kill()
-    void this.options
-      .runner(this.options.sdk.adb, scrcpyRemoveForwardArgs(this.options.serial, this.port))
-      .catch(() => {})
+    if (this.forwardCreated) {
+      void this.options
+        .runner(this.options.sdk.adb, scrcpyRemoveForwardArgs(this.options.serial, this.port))
+        .catch(() => {})
+    }
     this.callbacks.onClose()
   }
 }
