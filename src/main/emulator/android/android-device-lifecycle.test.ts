@@ -2,6 +2,39 @@ import { expect, it } from 'vitest'
 import { AndroidDeviceLifecycle } from './android-device-lifecycle'
 import type { AndroidCommandRunner } from './android-command-runner'
 import { runnerForAndroidTarget } from './android-instance-identity'
+import { listAndroidDevices, findRunningAvdSerial } from './android-device-inventory'
+import { parseAdbDevices } from './adb-devices'
+
+it('matches console-inaccessible AVDs only by a valid name on their captured transport', async () => {
+  const sdk = { sdkRoot: null, adb: 'adb', emulator: 'emulator' }
+  const rows = 'emulator-5554 device transport_id:1\nemulator-5556 device transport_id:2'
+  const guestNames = new Map([
+    ['1', 'External_API_37'],
+    ['2', 'bad/name\nExternal_API_37']
+  ])
+  const runner: AndroidCommandRunner = async (program, args) => {
+    let stdout = ''
+    if (program === 'emulator') {
+      stdout = 'External_API_37'
+    } else if (args[0] === 'devices') {
+      stdout = rows
+    } else if (args.includes('emu')) {
+      stdout = 'KO: authentication required'
+    } else if (args[0] === '-t' && args.at(-1) === 'ro.boot.qemu.avd_name') {
+      stdout = guestNames.get(args[1]) ?? ''
+    }
+    return { code: 0, stderr: '', stdout }
+  }
+  const devices = await listAndroidDevices(runner, sdk, { includeSystemMetadata: false })
+  expect(devices.map(({ id, avdName }) => [id, avdName])).toEqual([
+    ['emulator-5554', 'External_API_37'],
+    ['emulator-5556', undefined]
+  ])
+  guestNames.set('2', 'External_API_37')
+  await expect(
+    findRunningAvdSerial(runner, sdk, 'External_API_37', parseAdbDevices(rows))
+  ).rejects.toThrow('Multiple Android instances')
+})
 
 it('rejects the previous VM after a serial and transport ID are both recycled', async () => {
   const first = '998fcc84-857c-4336-a50a-dc477ef89c73'

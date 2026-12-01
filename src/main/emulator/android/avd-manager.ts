@@ -1,4 +1,5 @@
 export const listAvdsArgs: readonly string[] = ['-list-avds']
+export const AVD_NAME_PATTERN = /^[\w.-]+$/
 
 // Match log prefixes rather than substrings so names such as PixelWARNINGTest survive.
 const EMULATOR_LOG_PREFIX = /^(INFO|WARNING|ERROR|DEBUG|VERBOSE|PANIC)\s/

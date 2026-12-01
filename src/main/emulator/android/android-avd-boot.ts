@@ -7,7 +7,7 @@ import { emulatorFailureText } from '../../../shared/emulator/emulator-failure-c
 import type { AndroidCommandRunner } from './android-command-runner'
 import type { AndroidSdkPaths } from './android-sdk-discovery'
 import { bootCompletedArgs, isBootCompleted } from './adb-devices'
-import { bootAvdArgs } from './avd-manager'
+import { AVD_NAME_PATTERN, bootAvdArgs } from './avd-manager'
 import {
   findRunningAvdSerial,
   listAvdNames,
@@ -60,7 +60,7 @@ export async function bootAndroidDevice(
     )
   }
   const avds = await listAvdNames(runner, launchSdk)
-  if (!avds.includes(selector) || !/^[\w.-]+$/.test(selector)) {
+  if (!avds.includes(selector) || !AVD_NAME_PATTERN.test(selector)) {
     throw new EmulatorError(
       'emulator_device_not_found',
       emulatorFailureText('unknownDeviceOrAvd', { device: selector })
@@ -86,9 +86,7 @@ export async function bootAndroidDevice(
       failure = error.message
     })
     child.on('exit', (code, signal) => {
-      if (signal || code !== 0) {
-        failure = signal ?? `exit code ${code}`
-      }
+      failure = signal ?? `exit code ${code}`
     })
     child.unref()
     options.onLaunch(serial, child)

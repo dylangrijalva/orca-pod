@@ -5,7 +5,7 @@ import { readAndroidDeviceSystemMetadata } from './android-device-system-metadat
 import type { AndroidCommandRunner } from './android-command-runner'
 import type { AndroidSdkPaths } from './android-sdk-discovery'
 import { adbDevicesArgs, parseAdbDevices, type AndroidAdbDevice } from './adb-devices'
-import { listAvdsArgs, parseAvdList } from './avd-manager'
+import { AVD_NAME_PATTERN, listAvdsArgs, parseAvdList } from './avd-manager'
 import type { EmulatorDevice } from '../backends/emulator-backend'
 
 export async function listRunningAdbDevices(
@@ -59,8 +59,21 @@ export async function resolveRunningAvdNames(
         const out = await runner(sdk.adb, ['-s', device.serial, 'emu', 'avd', 'name'], {
           timeoutMs: 3000
         })
-        const name = out.code === 0 ? firstNonStatusLine(out.stdout) : null
-        if (name) {
+        const lines = out.stdout.trim().split(/\r?\n/)
+        if (lines.at(-1) === 'OK') {
+          lines.pop()
+        }
+        let name = out.code === 0 ? lines.join('\n').trim() : ''
+        if (!AVD_NAME_PATTERN.test(name) && device.state === 'device' && device.transportId) {
+          // External emulators can use another console auth token while sharing our ADB server.
+          const guest = await runner(
+            sdk.adb,
+            ['-t', device.transportId, 'shell', 'getprop', 'ro.boot.qemu.avd_name'],
+            { timeoutMs: 3000 }
+          )
+          name = guest.code === 0 ? guest.stdout.trim() : ''
+        }
+        if (AVD_NAME_PATTERN.test(name)) {
           names.set(device.serial, name)
         }
       })
@@ -128,17 +141,6 @@ export async function listAvdNames(
     'List installed Android AVDs'
   )
   return parseAvdList(result.stdout)
-}
-
-// adb appends an OK status after the AVD name.
-function firstNonStatusLine(stdout: string): string | null {
-  for (const raw of stdout.split('\n')) {
-    const line = raw.trim()
-    if (line !== '' && line !== 'OK' && !line.startsWith('KO:')) {
-      return line
-    }
-  }
-  return null
 }
 
 export function mergeAndroidDevices(

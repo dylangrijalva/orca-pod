@@ -87,12 +87,12 @@ export class AndroidDeviceLifecycle {
     return target
   }
 
-  async avdName(serial: string): Promise<string | undefined> {
+  async avdName({ serial, transportId }: AndroidTarget): Promise<string | undefined> {
     if (!/^emulator-\d+$/.test(serial)) {
       return undefined
     }
     const names = await resolveRunningAvdNames(this.options.runner, this.options.sdk(), [
-      { serial, isEmulator: true, state: 'device' }
+      { serial, transportId, isEmulator: true, state: 'device' }
     ])
     return names.get(serial)
   }
