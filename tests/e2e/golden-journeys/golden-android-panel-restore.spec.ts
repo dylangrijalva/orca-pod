@@ -61,6 +61,10 @@ test('restores the resized Android sidebar with its preferred AVD still stopped 
       { worktreeId, avdName }
     )
     const toggle = first.page.getByRole('button', { name: 'Toggle emulator panel' })
+    if (await first.page.locator('[data-right-sidebar-panel]').isVisible()) {
+      await first.page.getByRole('button', { name: 'Toggle right sidebar', exact: true }).click()
+    }
+    await expect(first.page.locator('[data-right-sidebar-panel]')).toHaveCount(0)
     await toggle.click()
     await expectStoppedAvd(first.page)
     const initialWidth = await panelWidth(first.page)
@@ -95,6 +99,7 @@ test('restores the resized Android sidebar with its preferred AVD still stopped 
     ).toHaveAttribute('aria-pressed', 'true')
     await expectStoppedAvd(second.page)
     expect(await panelWidth(second.page)).toBeCloseTo(initialWidth + 80, 0)
+    await second.page.screenshot({ path: testInfo.outputPath('restored-android-sidebar.png') })
   } finally {
     await session.dispose(app)
   }

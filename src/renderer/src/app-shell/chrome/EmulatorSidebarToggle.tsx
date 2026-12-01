@@ -6,13 +6,17 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { keepPaneFocusPressProps } from '@/lib/overlay-interaction/focus-keeping-press'
 import { selectLocalEmulatorWorkspace } from '@/lib/simulator/launch/local-emulator-workspace'
 
-export function EmulatorSidebarToggle(): React.JSX.Element | null {
+export function EmulatorSidebarToggle({
+  worktreeId
+}: {
+  worktreeId: string
+}): React.JSX.Element | null {
   const workspace = useAppStore(selectLocalEmulatorWorkspace)
   const bot = useBotForWorkspace(workspace)
   const group = useBotGroupForWorkspace(workspace)
   const open = useAppStore((s) => s.rightSidebarOpen && s.rightSidebarEffectiveTab === 'emulators')
   const t = useTranslate()
-  if (!workspace || bot || group) {
+  if (workspace !== worktreeId || bot || group) {
     return null
   }
   const label = t('emulator.sidebar.toggle', 'Toggle emulator panel')
@@ -21,7 +25,7 @@ export function EmulatorSidebarToggle(): React.JSX.Element | null {
       <TooltipTrigger asChild>
         <button
           type="button"
-          className="titlebar-icon-button"
+          className="titlebar-icon-button shrink-0 self-center"
           aria-label={label}
           aria-pressed={open}
           {...keepPaneFocusPressProps}
