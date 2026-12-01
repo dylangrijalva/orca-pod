@@ -9,7 +9,7 @@ export async function readAndroidDeviceSystemMetadata(
   device: EmulatorDevice,
   runner: AndroidCommandRunner,
   sdk: AndroidSdkPaths
-): Promise<Pick<EmulatorDevice, 'osVersion' | 'apiLevel'>> {
+): Promise<Partial<Pick<EmulatorDevice, 'osVersion' | 'apiLevel' | 'state'>>> {
   if (device.state === 'booted') {
     const result = await runner(sdk.adb, ['-s', device.id, 'shell', 'getprop'], { timeoutMs: 5000 })
     if (result.code !== 0) {
@@ -17,7 +17,9 @@ export async function readAndroidDeviceSystemMetadata(
     }
     const osVersion = result.stdout.match(/\[ro\.build\.version\.release\]: \[([^\]]+)\]/)?.[1]
     const apiLevel = result.stdout.match(/\[ro\.build\.version\.sdk\]: \[([^\]]+)\]/)?.[1]
-    return { osVersion, apiLevel }
+    const booting =
+      device.detail === 'emulator' && !result.stdout.includes('[sys.boot_completed]: [1]')
+    return { osVersion, apiLevel, ...(booting ? { state: 'booting' as const } : {}) }
   }
   if (device.detail !== 'avd' || /[\\/]/.test(device.id)) {
     return {}

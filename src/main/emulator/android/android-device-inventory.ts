@@ -1,3 +1,6 @@
+import { identifyAndroidTarget } from './android-instance-identity'
+import { ensureAdbOk } from './android-adb-result'
+import { EmulatorError } from '../emulator-errors'
 import { readAndroidDeviceSystemMetadata } from './android-device-system-metadata'
 import type { AndroidCommandRunner } from './android-command-runner'
 import type { AndroidSdkPaths } from './android-sdk-discovery'
@@ -9,7 +12,8 @@ export async function listRunningAdbDevices(
   runner: AndroidCommandRunner,
   sdk: AndroidSdkPaths
 ): Promise<AndroidAdbDevice[]> {
-  const result = await runner(sdk.adb, adbDevicesArgs)
+  const result = await runner(sdk.adb, adbDevicesArgs, { timeoutMs: 3000 })
+  ensureAdbOk(result, 'List Android devices')
   return parseAdbDevices(result.stdout).filter((device) => device.state === 'device')
 }
 
@@ -19,15 +23,8 @@ export async function listConfirmedAdbDevices(
   runner: AndroidCommandRunner,
   sdk: AndroidSdkPaths
 ): Promise<AndroidAdbDevice[] | null> {
-  const result = await runner(sdk.adb, adbDevicesArgs)
+  const result = await runner(sdk.adb, adbDevicesArgs, { timeoutMs: 3000 })
   return result.code === 0 ? parseAdbDevices(result.stdout) : null
-}
-
-export async function listConfirmedAdbSerials(
-  runner: AndroidCommandRunner,
-  sdk: AndroidSdkPaths
-): Promise<string[] | null> {
-  return (await listConfirmedAdbDevices(runner, sdk))?.map((device) => device.serial) ?? null
 }
 
 export async function resolveRunningAvdNames(
@@ -40,8 +37,10 @@ export async function resolveRunningAvdNames(
     running
       .filter((device) => device.isEmulator)
       .map(async (device) => {
-        const out = await runner(sdk.adb, ['-s', device.serial, 'emu', 'avd', 'name'])
-        const name = firstNonStatusLine(out.stdout)
+        const out = await runner(sdk.adb, ['-s', device.serial, 'emu', 'avd', 'name'], {
+          timeoutMs: 3000
+        })
+        const name = out.code === 0 ? firstNonStatusLine(out.stdout) : null
         if (name) {
           names.set(device.serial, name)
         }
@@ -57,12 +56,14 @@ export async function findRunningAvdSerial(
   devices: AndroidAdbDevice[]
 ): Promise<string | null> {
   const names = await resolveRunningAvdNames(runner, sdk, devices)
-  for (const [serial, name] of names) {
-    if (name === avdName) {
-      return serial
-    }
+  const matches = [...names].filter(([, name]) => name === avdName)
+  if (matches.length > 1) {
+    throw new EmulatorError(
+      'emulator_error',
+      `Multiple Android instances use AVD ${avdName}. Select a running instance by serial or instance ID.`
+    )
   }
-  return null
+  return matches[0]?.[0] ?? null
 }
 
 export async function listAndroidDevices(
@@ -71,19 +72,28 @@ export async function listAndroidDevices(
   options: { includeSystemMetadata?: boolean } = {}
 ): Promise<EmulatorDevice[]> {
   const [running, avds] = await Promise.all([
-    listRunningAdbDevices(runner, sdk),
+    listConfirmedAdbDevices(runner, sdk),
     listAvdNames(runner, sdk)
   ])
+  if (!running) {
+    throw new EmulatorError(
+      'emulator_error',
+      'ADB could not list devices. Check the Android SDK path and run adb devices -l.'
+    )
+  }
   const runningAvdBySerial = await resolveRunningAvdNames(runner, sdk, running)
   const devices = mergeAndroidDevices(running, avds, runningAvdBySerial)
-  if (options.includeSystemMetadata === false) {
-    return devices
-  }
   return Promise.all(
-    devices.map(async (device) => ({
-      ...device,
-      ...(await readAndroidDeviceSystemMetadata(device, runner, sdk).catch(() => ({})))
-    }))
+    devices.map(async (device) => {
+      const connection = running.find((entry) => entry.serial === device.id)
+      const [target, metadata] = await Promise.all([
+        connection ? identifyAndroidTarget(runner, sdk, connection) : undefined,
+        options.includeSystemMetadata === false || !device.isAvailable
+          ? {}
+          : readAndroidDeviceSystemMetadata(device, runner, sdk).catch(() => ({}))
+      ])
+      return { ...device, ...metadata, instanceId: target?.instanceId }
+    })
   )
 }
 
@@ -91,14 +101,21 @@ export async function listAvdNames(
   runner: AndroidCommandRunner,
   sdk: AndroidSdkPaths
 ): Promise<string[]> {
-  return sdk.emulator ? parseAvdList((await runner(sdk.emulator, listAvdsArgs)).stdout) : []
+  if (!sdk.emulator) {
+    return []
+  }
+  const result = ensureAdbOk(
+    await runner(sdk.emulator, listAvdsArgs),
+    'List installed Android AVDs'
+  )
+  return parseAvdList(result.stdout)
 }
 
 // adb appends an OK status after the AVD name.
 function firstNonStatusLine(stdout: string): string | null {
   for (const raw of stdout.split('\n')) {
     const line = raw.trim()
-    if (line !== '' && line !== 'OK') {
+    if (line !== '' && line !== 'OK' && !line.startsWith('KO:')) {
       return line
     }
   }
@@ -119,9 +136,14 @@ export function mergeAndroidDevices(
       backend: 'android',
       id: device.serial,
       name: avdName ?? device.model ?? device.serial,
-      state: 'booted',
+      avdName,
+      state: device.state === 'device' ? 'booted' : 'booting',
       detail: device.isEmulator ? 'emulator' : 'device',
-      isAvailable: true
+      isAvailable: device.state === 'device',
+      availabilityError:
+        device.state === 'device'
+          ? undefined
+          : `ADB device is ${device.state}. Reconnect it or authorize USB debugging.`
     })
   }
 
@@ -133,6 +155,7 @@ export function mergeAndroidDevices(
       backend: 'android',
       id: avd,
       name: avd,
+      avdName: avd,
       state: 'shutdown',
       detail: 'avd',
       isAvailable: true

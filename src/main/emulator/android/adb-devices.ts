@@ -11,6 +11,7 @@ export type AndroidAdbDevice = {
   serial: string
   state: AndroidAdbDeviceState
   isEmulator: boolean
+  transportId?: string
   model?: string
   product?: string
 }
@@ -56,7 +57,9 @@ export function parseAdbDevices(stdout: string): AndroidAdbDevice[] {
       }
       const key = token.slice(0, sep)
       const value = token.slice(sep + 1)
-      if (key === 'model') {
+      if (key === 'transport_id' && /^[1-9]\d*$/.test(value)) {
+        device.transportId = value
+      } else if (key === 'model') {
         device.model = value
       } else if (key === 'product') {
         device.product = value

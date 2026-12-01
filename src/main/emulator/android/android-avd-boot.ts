@@ -1,5 +1,7 @@
-import { spawn } from 'node:child_process'
+import { terminalSafeLine } from '../../../shared/terminal/output/terminal-safe-text'
+import { spawnProcess } from '@orca/process-host'
 import { createOutputSink } from '@orca/process-host/bounded-output-sink'
+import type { ChildProcess } from 'node:child_process'
 import { EmulatorError } from '../emulator-errors'
 import { emulatorFailureText } from '../../../shared/emulator/emulator-failure-copy'
 import type { AndroidCommandRunner } from './android-command-runner'
@@ -9,136 +11,177 @@ import { bootAvdArgs } from './avd-manager'
 import {
   findRunningAvdSerial,
   listAvdNames,
-  listConfirmedAdbDevices,
-  listRunningAdbDevices
+  listConfirmedAdbDevices
 } from './android-device-inventory'
-import { emulatorProbeError } from '../emulator-probe'
+import { reserveAndroidConsolePort } from './android-console-ports'
+import {
+  androidTransportArgs,
+  instanceSerial,
+  isAndroidInstanceId,
+  missingAndroidInstance
+} from './android-instance-identity'
 
 export type AndroidBootOptions = {
   bootTimeoutMs: number
   pollIntervalMs: number
   sleep: (ms: number) => Promise<void>
+  signal: AbortSignal
+  onLaunch: (serial: string, child: ChildProcess) => void
 }
-
-type AvdLaunch = {
-  // Non-null once the launch failed (spawn error, non-zero exit or signal): its last output lines.
-  failureDetail: () => string | null
-  closeOutput: () => void
-}
-
-const OUTPUT_TAIL_BYTES = 4096
-const EXIT_DETAIL_LINES = 3
-// adb lists a new emulator ~1.5 s after launch; an empty listing proves no other instance of the
-// AVD is booting only after this many polls (~4 s).
-const ADB_REGISTRATION_POLLS = 2
 
 export async function bootAndroidDevice(
   runner: AndroidCommandRunner,
   sdk: AndroidSdkPaths,
-  deviceOrName: string,
+  selector: string,
   options: AndroidBootOptions
 ): Promise<string> {
-  const running = await listRunningAdbDevices(runner, sdk)
-  if (running.some((device) => device.serial === deviceOrName)) {
-    return deviceOrName
+  const devices = await listConfirmedAdbDevices(runner, sdk)
+  options.signal.throwIfAborted()
+  if (!devices) {
+    throw new EmulatorError('emulator_error', 'ADB could not list Android devices.')
   }
-  const existing = await findRunningAvdSerial(runner, sdk, deviceOrName, running)
+  const direct = devices.find((device) => device.serial === (instanceSerial(selector) ?? selector))
+  if (isAndroidInstanceId(selector) && !direct) {
+    throw missingAndroidInstance()
+  }
+  if (direct && !direct.isEmulator) {
+    return direct.serial
+  }
+  const existing = direct?.serial ?? (await findRunningAvdSerial(runner, sdk, selector, devices))
   if (existing) {
-    return existing
+    return waitForAndroidBoot(runner, sdk, existing, direct ? undefined : selector, options)
   }
-  // Reject stale serials before launching an invalid AVD and waiting out the boot timeout.
-  const avds = await listAvdNames(runner, sdk)
-  if (!sdk.emulator || !avds.includes(deviceOrName)) {
+  if (!sdk.emulator) {
     throw new EmulatorError(
-      'emulator_device_not_found',
-      emulatorFailureText('unknownDeviceOrAvd', { device: deviceOrName })
+      'emulator_helper_failed',
+      'Install Android Emulator in the SDK Manager to launch an AVD.'
     )
   }
-  const known = new Set(running.map((device) => device.serial))
-  const launch = launchAvd(sdk.emulator, deviceOrName)
+  const avds = await listAvdNames(runner, sdk)
+  if (!avds.includes(selector) || !/^[\w.-]+$/.test(selector)) {
+    throw new EmulatorError(
+      'emulator_device_not_found',
+      emulatorFailureText('unknownDeviceOrAvd', { device: selector })
+    )
+  }
+  const reservation = await reserveAndroidConsolePort(
+    new Set(devices.map((device) => device.serial))
+  )
+  let child: ChildProcess | undefined
   try {
-    return await waitForNewBootedSerial(runner, sdk, deviceOrName, known, launch, options)
+    options.signal.throwIfAborted()
+    const serial = `emulator-${reservation.port}`
+    child = spawnProcess({
+      program: sdk.emulator,
+      args: [...bootAvdArgs(selector, { noWindow: true }), '-port', String(reservation.port)],
+      stdio: ['ignore', 'pipe', 'pipe']
+    })
+    const output = createOutputSink(4096, 'tail')
+    child.stdout?.on('data', output.write)
+    child.stderr?.on('data', output.write)
+    let failure: string | undefined
+    child.on('error', (error) => {
+      failure = error.message
+    })
+    child.on('exit', (code, signal) => {
+      if (signal || code !== 0) {
+        failure = signal ?? `exit code ${code}`
+      }
+    })
+    child.unref()
+    options.onLaunch(serial, child)
+    return await waitForAndroidBoot(
+      runner,
+      sdk,
+      serial,
+      selector,
+      options,
+      () =>
+        failure &&
+        (terminalSafeLine(output.text().trim().split(/\r?\n/).slice(-3).join(' ')) || failure)
+    )
+  } catch (error) {
+    if (child) {
+      await terminateAndroidChild(child)
+    }
+    throw error
   } finally {
-    launch.closeOutput()
+    child?.stdout?.destroy()
+    child?.stderr?.destroy()
+    reservation.release()
   }
 }
 
-// Unrefed hidden spawn: detached Windows emulators open consoles. Output is piped only for the
-// boot wait; the emulator ignores SIGPIPE, so it keeps running after the pipes close.
-function launchAvd(emulatorPath: string, avdName: string): AvdLaunch {
-  const child = spawn(emulatorPath, [...bootAvdArgs(avdName), '-no-window'], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-    windowsHide: true
-  })
-  const output = createOutputSink(OUTPUT_TAIL_BYTES, 'tail')
-  let endReason: string | null = null
-  child.stdout?.on('data', output.write)
-  child.stderr?.on('data', output.write)
-  // Handle spawn errors here so the boot poll reports failure instead of crashing main.
-  child.on('error', (error) => {
-    emulatorProbeError('emulator.launch.fail', error, { avdName })
-    endReason ??= error.message
-  })
-  // A clean exit may be a launcher handing off to qemu, so only a failed exit ends the wait early.
-  child.on('exit', (code, signal) => {
-    if (signal || code !== 0) {
-      endReason ??= signal ? `signal ${signal}` : `exit code ${code}`
-    }
-  })
-  child.unref()
-  return {
-    failureDetail: () =>
-      endReason === null ? null : emulatorExitDetail(output.text()) || endReason,
-    closeOutput: () => {
-      child.stdout?.destroy()
-      child.stderr?.destroy()
-    }
-  }
-}
-
-async function waitForNewBootedSerial(
+async function waitForAndroidBoot(
   runner: AndroidCommandRunner,
   sdk: AndroidSdkPaths,
-  avdName: string,
-  known: Set<string>,
-  launch: AvdLaunch,
-  options: AndroidBootOptions
+  serial: string,
+  avdName: string | undefined,
+  options: AndroidBootOptions,
+  failure?: () => string | undefined
 ): Promise<string> {
-  // Wall clock, so adb call time counts toward the timeout the CLI's attach timeout outlasts.
   const deadline = performance.now() + options.bootTimeoutMs
-  for (let poll = 0; performance.now() < deadline; poll++) {
-    // Read before polling so an instance that appeared as our launch ended is still seen.
-    const failureDetail = launch.failureDetail()
-    const devices = await listConfirmedAdbDevices(runner, sdk)
-    const fresh = (devices ?? []).filter((device) => device.isEmulator && !known.has(device.serial))
-    const serial = await findRunningAvdSerial(runner, sdk, avdName, fresh)
-    if (serial) {
-      const booted = await runner(sdk.adb, bootCompletedArgs(serial))
-      if (isBootCompleted(booted.stdout)) {
-        return serial
-      }
-    } else if (failureDetail !== null && devices !== null && poll >= ADB_REGISTRATION_POLLS) {
-      // Our launch exits on the AVD lock when another instance is booting, so fail only when a
-      // successful adb listing shows none.
+  do {
+    options.signal.throwIfAborted()
+    const detail = failure?.()
+    if (detail) {
       throw new EmulatorError(
         'emulator_helper_failed',
-        emulatorFailureText('avdExitedBeforeBoot', { avdName, detail: failureDetail })
+        emulatorFailureText('avdExitedBeforeBoot', { avdName: avdName ?? serial, detail })
       )
     }
+    const devices = await listConfirmedAdbDevices(runner, sdk)
+    const current = devices?.find((device) => device.serial === serial && device.state === 'device')
+    if (current) {
+      const same =
+        !avdName || (await findRunningAvdSerial(runner, sdk, avdName, [current])) === serial
+      if (same) {
+        const boot = await runner(
+          sdk.adb,
+          androidTransportArgs(bootCompletedArgs(serial), current),
+          { timeoutMs: 3000 }
+        )
+        options.signal.throwIfAborted()
+        if (!failure?.() && boot.code === 0 && isBootCompleted(boot.stdout)) {
+          return serial
+        }
+      } else if (failure) {
+        throw new EmulatorError(
+          'emulator_helper_failed',
+          `Another process took port ${serial}. Launch the AVD again.`
+        )
+      }
+    }
     await options.sleep(options.pollIntervalMs)
-  }
+  } while (performance.now() < deadline)
   throw new EmulatorError(
     'emulator_helper_failed',
-    emulatorFailureText('avdBootTimeout', { avdName })
+    emulatorFailureText('avdBootTimeout', { avdName: avdName ?? serial })
   )
 }
 
-// The emulator prints its reason last, e.g. a missing system image then "FATAL | Cannot find AVD system path".
-function emulatorExitDetail(output: string): string {
-  return output
-    .split(/\r?\n/)
-    .map((line) => line.replace(/\s+/g, ' ').trim())
-    .filter(Boolean)
-    .slice(-EXIT_DETAIL_LINES)
-    .join('\n')
+export async function terminateAndroidChild(child: ChildProcess): Promise<void> {
+  if (!child.pid || child.exitCode !== null || child.signalCode !== null) {
+    return
+  }
+  await new Promise<void>((resolve, reject) => {
+    const force = setTimeout(() => child.kill('SIGKILL'), 3000)
+    const timeout = setTimeout(() => {
+      cleanup()
+      reject(
+        new EmulatorError('emulator_helper_failed', 'The Android emulator process did not exit.')
+      )
+    }, 8000)
+    function cleanup(): void {
+      clearTimeout(force)
+      clearTimeout(timeout)
+      child.off('exit', finish)
+    }
+    function finish(): void {
+      cleanup()
+      resolve()
+    }
+    child.once('exit', finish)
+    child.kill('SIGTERM')
+  })
 }

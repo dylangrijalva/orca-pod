@@ -3,6 +3,7 @@ import type { EmulatorGesturePoint } from '../emulator-gesture-sender'
 import { scrcpyVideoRegistry } from '../scrcpy-video-registry'
 import { parseWmSize, wmSizeArgs } from './adb-devices'
 import type { AndroidCommandRunner } from './android-command-runner'
+import { runnerForAndroidTarget, type AndroidTarget } from './android-instance-identity'
 import { androidButton, androidSwipe, androidTap, androidTypeText } from './android-input-commands'
 import type { DeviceScreenSize } from './android-input-mapping'
 import type { AndroidSdkPaths } from './android-sdk-discovery'
@@ -13,12 +14,16 @@ import type { ScrcpyControlTarget } from './scrcpy-stream-session'
 export type AndroidDeviceInputDeps = {
   runner: AndroidCommandRunner
   sdk: () => AndroidSdkPaths
-  resolveSerial: (deviceId: string) => Promise<string>
+  resolveTarget: (deviceId: string) => Promise<AndroidTarget>
   sleep: (ms: number) => Promise<void>
 }
 
 type ControlSender = (control: ScrcpyControlTarget) => boolean | Promise<boolean>
-type AdbSender = (sdk: AndroidSdkPaths, serial: string) => Promise<void>
+type AdbSender = (
+  runner: AndroidCommandRunner,
+  sdk: AndroidSdkPaths,
+  serial: string
+) => Promise<void>
 
 // Input prefers the live scrcpy control socket; adb shell input stays the fallback when no
 // stream is open (CLI-only use) or its socket is gone.
@@ -31,8 +36,8 @@ export class AndroidDeviceInput {
     await this.route(
       deviceId,
       (control) => sendScrcpyTap(control, x, y),
-      async (sdk, serial) =>
-        androidTap(this.deps.runner, sdk, serial, x, y, await this.screenSize(sdk, serial))
+      async (runner, sdk, serial) =>
+        androidTap(runner, sdk, serial, x, y, await this.screenSize(runner, sdk, serial))
     )
   }
 
@@ -40,8 +45,8 @@ export class AndroidDeviceInput {
     await this.route(
       deviceId,
       (control) => sendScrcpyGesture(control, points, this.deps.sleep),
-      async (sdk, serial) =>
-        androidSwipe(this.deps.runner, sdk, serial, points, await this.screenSize(sdk, serial))
+      async (runner, sdk, serial) =>
+        androidSwipe(runner, sdk, serial, points, await this.screenSize(runner, sdk, serial))
     )
   }
 
@@ -49,7 +54,7 @@ export class AndroidDeviceInput {
     await this.route(
       deviceId,
       (control) => sendScrcpyText(control, text, { paste }),
-      (sdk, serial) => androidTypeText(this.deps.runner, sdk, serial, text)
+      (runner, sdk, serial) => androidTypeText(runner, sdk, serial, text)
     )
   }
 
@@ -57,7 +62,7 @@ export class AndroidDeviceInput {
     await this.route(
       deviceId,
       (control) => sendScrcpyKey(control, name),
-      (sdk, serial) => androidButton(this.deps.runner, sdk, serial, name)
+      (runner, sdk, serial) => androidButton(runner, sdk, serial, name)
     )
   }
 
@@ -65,27 +70,25 @@ export class AndroidDeviceInput {
     this.screenSizes.delete(serial)
   }
 
-  // Panel input already names the streaming serial, so a live session skips the adb lookup
-  // that resolves AVD names.
   private async route(deviceId: string, viaControl: ControlSender, viaAdb: AdbSender) {
-    let serial = deviceId
-    let control = scrcpyVideoRegistry.control(deviceId)
-    if (!control) {
-      serial = await this.deps.resolveSerial(deviceId)
-      control = scrcpyVideoRegistry.control(serial)
-    }
+    const target = await this.deps.resolveTarget(deviceId)
+    const control = scrcpyVideoRegistry.controlForDevice(target.serial, target.instanceId)
     if (control && (await viaControl(control))) {
       return
     }
-    await viaAdb(this.deps.sdk(), serial)
+    await viaAdb(runnerForAndroidTarget(this.deps.runner, target), this.deps.sdk(), target.serial)
   }
 
-  private async screenSize(sdk: AndroidSdkPaths, serial: string): Promise<DeviceScreenSize> {
+  private async screenSize(
+    runner: AndroidCommandRunner,
+    sdk: AndroidSdkPaths,
+    serial: string
+  ): Promise<DeviceScreenSize> {
     const cached = this.screenSizes.get(serial)
     if (cached) {
       return cached
     }
-    const result = await this.deps.runner(sdk.adb, wmSizeArgs(serial))
+    const result = await runner(sdk.adb, wmSizeArgs(serial))
     const size = parseWmSize(result.stdout)
     if (!size) {
       throw new EmulatorError('emulator_error', `Could not read screen size for ${serial}.`)

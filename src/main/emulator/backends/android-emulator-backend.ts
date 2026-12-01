@@ -1,8 +1,5 @@
 import { EmulatorError, emulatorErrorCodedMessage } from '../emulator-errors'
-import {
-  emulatorCodedMessage,
-  emulatorFailureText
-} from '../../../shared/emulator/emulator-failure-copy'
+import { emulatorCodedMessage } from '../../../shared/emulator/emulator-failure-copy'
 import type { EmulatorSessionInfo } from '../emulator-types'
 import type {
   BackendAvailability,
@@ -12,20 +9,21 @@ import type {
 } from './emulator-backend'
 import type { AndroidSdkPaths } from '../android/android-sdk-discovery'
 import { AndroidSdkState } from '../android/android-sdk-state'
-import { emuKillArgs } from '../android/avd-manager'
 import { androidExec, androidRotate } from '../android/android-input-commands'
 import { AndroidDeviceInput } from '../android/android-device-input'
 import {
   execFileAndroidCommandRunner,
   type AndroidCommandRunner
 } from '../android/android-command-runner'
-import { ensureAdbOk } from '../android/android-adb-result'
+import { AndroidDeviceLifecycle } from '../android/android-device-lifecycle'
 import {
-  findRunningAvdSerial,
-  listAndroidDevices,
-  listConfirmedAdbSerials,
-  listRunningAdbDevices
-} from '../android/android-device-inventory'
+  identifyAndroidTarget,
+  instanceSerial,
+  isAndroidInstanceId,
+  missingAndroidInstance,
+  runnerForAndroidTarget
+} from '../android/android-instance-identity'
+import { listAndroidDevices, listConfirmedAdbDevices } from '../android/android-device-inventory'
 import {
   captureAndroidLogcat,
   dumpAndroidAccessibilityTree,
@@ -34,14 +32,12 @@ import {
   setAndroidPermission
 } from '../android/android-capability-operations'
 import type { AndroidPermissionOp } from '../android/android-permissions'
-import { bootAndroidDevice } from '../android/android-avd-boot'
 import { ensureScrcpyServerJar } from '../android/scrcpy-server-download'
 import {
   startAndroidStreamSession,
   type StartAndroidStream
 } from '../android/android-stream-session-starter'
 import { AndroidStreamController } from '../android/android-stream-controller'
-import { scrcpyVideoRegistry } from '../scrcpy-video-registry'
 import { ANDROID_AVD_BOOT_TIMEOUT_MS } from '../../../shared/emulator/emulator-attach-timeouts'
 import type { EmulatorGesturePoint } from '../emulator-gesture-sender'
 
@@ -72,38 +68,37 @@ export class AndroidEmulatorBackend implements EmulatorBackend {
 
   private readonly runner: AndroidCommandRunner
   private readonly sdkState: AndroidSdkState
-  private readonly bootTimeoutMs: number
-  private readonly pollIntervalMs: number
-  private readonly sleep: (ms: number) => Promise<void>
-  private readonly ensureJar: () => Promise<string>
-  private readonly startStreamSession: StartAndroidStream
-  private readonly streamMaxSize: number
   private readonly streams: AndroidStreamController
   private readonly input: AndroidDeviceInput
-  // A second launch of a booting AVD exits on its lock, so concurrent attaches share one boot.
-  private readonly bootsInFlight = new Map<string, Promise<string>>()
+  private readonly lifecycle: AndroidDeviceLifecycle
 
   constructor(options: AndroidEmulatorBackendOptions = {}) {
     this.runner = options.runner ?? execFileAndroidCommandRunner
     this.sdkState = new AndroidSdkState(options.sdk !== undefined, options.sdk ?? null)
-    this.bootTimeoutMs = options.bootTimeoutMs ?? ANDROID_AVD_BOOT_TIMEOUT_MS
-    this.pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS
-    this.sleep = options.sleep ?? defaultSleep
-    this.ensureJar = options.ensureJar ?? ensureScrcpyServerJar
-    this.startStreamSession = options.startStreamSession ?? startAndroidStreamSession
-    this.streamMaxSize = options.streamMaxSize ?? 1280
+    const sleep = options.sleep ?? defaultSleep
     this.streams = new AndroidStreamController({
       runner: this.runner,
       sdk: () => this.requireSdk(),
-      ensureJar: this.ensureJar,
-      startStreamSession: this.startStreamSession,
-      maxSize: this.streamMaxSize
+      ensureJar: options.ensureJar ?? ensureScrcpyServerJar,
+      startStreamSession: options.startStreamSession ?? startAndroidStreamSession,
+      maxSize: options.streamMaxSize ?? 1280
+    })
+    this.lifecycle = new AndroidDeviceLifecycle({
+      runner: this.runner,
+      sdk: () => this.requireSdk(),
+      bootTimeoutMs: options.bootTimeoutMs ?? ANDROID_AVD_BOOT_TIMEOUT_MS,
+      pollIntervalMs: options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS,
+      sleep,
+      disconnect: ({ serial, instanceId }) => {
+        this.streams.stop(serial, instanceId)
+        this.input.forgetScreenSize(serial)
+      }
     })
     this.input = new AndroidDeviceInput({
       runner: this.runner,
       sdk: () => this.requireSdk(),
-      resolveSerial: (deviceId) => this.resolveDeviceId(deviceId),
-      sleep: this.sleep
+      resolveTarget: (deviceId) => this.lifecycle.resolve(deviceId),
+      sleep
     })
   }
 
@@ -132,7 +127,12 @@ export class AndroidEmulatorBackend implements EmulatorBackend {
       return {
         available: false,
         devices,
-        ...emulatorCodedMessage('noAndroidDevices'),
+        ...(sdk.emulator
+          ? emulatorCodedMessage('noAndroidDevices')
+          : {
+              message:
+                'Android Emulator is missing. Install it in Android Studio’s SDK Manager or connect an Android device.'
+            }),
         sdkPath
       }
     }
@@ -141,15 +141,33 @@ export class AndroidEmulatorBackend implements EmulatorBackend {
 
   async listDevices(): Promise<EmulatorDevice[]> {
     const sdk = this.sdkState.resolve()
-    return sdk ? listAndroidDevices(this.runner, sdk) : []
+    return sdk ? this.lifecycle.applyTransitions(await listAndroidDevices(this.runner, sdk)) : []
   }
 
   async listRunningDeviceIds(): Promise<string[] | null> {
     const sdk = this.sdkState.resolve()
-    return sdk ? listConfirmedAdbSerials(this.runner, sdk) : null
+    if (!sdk) {
+      return null
+    }
+    const devices = await listConfirmedAdbDevices(this.runner, sdk)
+    if (!devices) {
+      return null
+    }
+    const identified = await Promise.all(
+      devices.map((device) => identifyAndroidTarget(this.runner, sdk, device))
+    )
+    if (identified.some((target) => target.serial.startsWith('emulator-') && !target.instanceId)) {
+      return null
+    }
+    return identified.flatMap((target) =>
+      target.instanceId ? [target.serial, target.instanceId] : [target.serial]
+    )
   }
 
   async ownsDevice(id: string): Promise<boolean> {
+    if (isAndroidInstanceId(id)) {
+      return true
+    }
     if (!this.sdkState.resolve()) {
       return false
     }
@@ -159,43 +177,54 @@ export class AndroidEmulatorBackend implements EmulatorBackend {
   }
 
   async resolveDeviceId(deviceOrName: string): Promise<string> {
-    const sdk = this.requireSdk()
-    const running = await listRunningAdbDevices(this.runner, sdk)
-    if (running.some((device) => device.serial === deviceOrName)) {
-      return deviceOrName
-    }
-    const serial = await findRunningAvdSerial(this.runner, sdk, deviceOrName, running)
-    if (serial) {
-      return serial
-    }
-    throw new EmulatorError(
-      'emulator_device_not_found',
-      emulatorFailureText('androidDeviceNotRunning', { device: deviceOrName })
-    )
+    return (await this.lifecycle.resolve(deviceOrName)).serial
   }
 
   async startSession(deviceId: string): Promise<EmulatorSessionInfo> {
-    return this.streams.start(await this.ensureBooted(deviceId))
+    const serial = await this.ensureBooted(deviceId)
+    const target = await this.lifecycle.resolve(isAndroidInstanceId(deviceId) ? deviceId : serial)
+    if (/^emulator-\d+$/.test(serial) && !target.instanceId) {
+      throw new EmulatorError(
+        'emulator_error',
+        'Could not identify this Android emulator. Check its ADB connection and reconnect.'
+      )
+    }
+    const avdName = await this.lifecycle.avdName(serial)
+    if (deviceId !== serial && !isAndroidInstanceId(deviceId) && avdName !== deviceId) {
+      throw missingAndroidInstance()
+    }
+    const info = await this.streams.start(serial, target.instanceId, target.transportId)
+    return { ...info, instanceId: target.instanceId, avdName }
   }
 
   async stopHelperForDevice(
     deviceId: string,
     _options: { helperPid?: number; includeOrphaned?: boolean } = {}
   ): Promise<void> {
-    // Only live handles establish ownership; scrcpy socket names are shared with other tools.
-    this.streams.stop(deviceId)
+    const serial = instanceSerial(deviceId)
+    if (serial || /^emulator-\d+$/.test(deviceId)) {
+      this.streams.stop(serial ?? deviceId, serial ? deviceId : undefined)
+    } else {
+      const target = await this.lifecycle.resolve(deviceId)
+      this.streams.stop(target.serial, target.instanceId)
+    }
   }
 
-  async shutdownDevice(deviceId: string): Promise<void> {
-    const sdk = this.requireSdk()
-    const serial = await this.resolveDeviceId(deviceId)
-    this.input.forgetScreenSize(serial)
-    ensureAdbOk(await this.runner(sdk.adb, emuKillArgs(serial)), 'adb emulator shutdown')
+  async shutdownDevice(deviceId: string): Promise<string> {
+    return this.lifecycle.shutdown(deviceId)
   }
 
   async isSessionReusable(info: EmulatorSessionInfo): Promise<boolean> {
-    // Reuse the registered stream so remounts replay cached video instead of restarting scrcpy.
-    return scrcpyVideoRegistry.has(info.deviceUdid)
+    if (!this.streams.isReusable(info)) {
+      return false
+    }
+    return (
+      !info.instanceId ||
+      (await this.lifecycle.resolve(info.instanceId).then(
+        () => true,
+        () => false
+      ))
+    )
   }
 
   async tap(deviceId: string, x: number, y: number): Promise<void> {
@@ -219,17 +248,15 @@ export class AndroidEmulatorBackend implements EmulatorBackend {
   }
 
   async rotate(deviceId: string, orientation: string): Promise<void> {
-    const serial = await this.resolveDeviceId(deviceId)
-    this.input.forgetScreenSize(serial)
-    await androidRotate(this.runner, this.requireSdk(), serial, orientation)
+    await this.withSerial(deviceId, (runner, sdk, serial) => {
+      this.input.forgetScreenSize(serial)
+      return androidRotate(runner, sdk, serial, orientation)
+    })
   }
 
   async exec(deviceId: string, command: string): Promise<unknown> {
-    return androidExec(
-      this.runner,
-      this.requireSdk(),
-      await this.resolveDeviceId(deviceId),
-      command
+    return this.withSerial(deviceId, (runner, sdk, serial) =>
+      androidExec(runner, sdk, serial, command)
     )
   }
 
@@ -238,14 +265,14 @@ export class AndroidEmulatorBackend implements EmulatorBackend {
     apkPath: string,
     options?: { reinstall?: boolean }
   ): Promise<void> {
-    await this.withSerial(deviceId, (sdk, serial) =>
-      installAndroidApk(this.runner, sdk, serial, apkPath, options)
+    await this.withSerial(deviceId, (runner, sdk, serial) =>
+      installAndroidApk(runner, sdk, serial, apkPath, options)
     )
   }
 
   async launchApp(deviceId: string, packageName: string, activity?: string): Promise<void> {
-    await this.withSerial(deviceId, (sdk, serial) =>
-      launchAndroidApp(this.runner, sdk, serial, packageName, activity)
+    await this.withSerial(deviceId, (runner, sdk, serial) =>
+      launchAndroidApp(runner, sdk, serial, packageName, activity)
     )
   }
 
@@ -255,14 +282,14 @@ export class AndroidEmulatorBackend implements EmulatorBackend {
     packageName: string,
     permission?: string
   ): Promise<void> {
-    await this.withSerial(deviceId, (sdk, serial) =>
-      setAndroidPermission(this.runner, sdk, serial, op, packageName, permission)
+    await this.withSerial(deviceId, (runner, sdk, serial) =>
+      setAndroidPermission(runner, sdk, serial, op, packageName, permission)
     )
   }
 
   async accessibilityTree(deviceId: string): Promise<unknown> {
-    return this.withSerial(deviceId, (sdk, serial) =>
-      dumpAndroidAccessibilityTree(this.runner, sdk, serial)
+    return this.withSerial(deviceId, (runner, sdk, serial) =>
+      dumpAndroidAccessibilityTree(runner, sdk, serial)
     )
   }
 
@@ -270,30 +297,21 @@ export class AndroidEmulatorBackend implements EmulatorBackend {
     deviceId: string,
     options?: { lines?: number; filters?: readonly string[] }
   ): Promise<unknown> {
-    return this.withSerial(deviceId, (sdk, serial) =>
-      captureAndroidLogcat(this.runner, sdk, serial, options)
+    return this.withSerial(deviceId, (runner, sdk, serial) =>
+      captureAndroidLogcat(runner, sdk, serial, options)
     )
   }
 
   private async withSerial<T>(
     deviceId: string,
-    run: (sdk: AndroidSdkPaths, serial: string) => Promise<T>
+    run: (runner: AndroidCommandRunner, sdk: AndroidSdkPaths, serial: string) => Promise<T>
   ): Promise<T> {
-    return run(this.requireSdk(), await this.resolveDeviceId(deviceId))
+    const target = await this.lifecycle.resolve(deviceId)
+    return run(runnerForAndroidTarget(this.runner, target), this.requireSdk(), target.serial)
   }
 
   async ensureBooted(deviceOrName: string): Promise<string> {
-    const inFlight = this.bootsInFlight.get(deviceOrName)
-    if (inFlight) {
-      return inFlight
-    }
-    const boot = bootAndroidDevice(this.runner, this.requireSdk(), deviceOrName, {
-      bootTimeoutMs: this.bootTimeoutMs,
-      pollIntervalMs: this.pollIntervalMs,
-      sleep: this.sleep
-    }).finally(() => this.bootsInFlight.delete(deviceOrName))
-    this.bootsInFlight.set(deviceOrName, boot)
-    return boot
+    return this.lifecycle.ensureBooted(deviceOrName)
   }
 
   private requireSdk(): AndroidSdkPaths {
