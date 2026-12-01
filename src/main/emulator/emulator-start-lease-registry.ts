@@ -11,7 +11,12 @@ type PendingCleanup = {
   isRegistered: (info: EmulatorSessionInfo) => boolean
   includeOrphaned: boolean
   shutdownDevice: boolean
+  releaseAfterSwitch?: (info: EmulatorSessionInfo) => void
 }
+
+type CleanupOptions = Partial<
+  Pick<PendingCleanup, 'includeOrphaned' | 'shutdownDevice' | 'releaseAfterSwitch'>
+>
 
 export class EmulatorStartLeaseRegistry {
   private readonly claimsByBackend = new Map<EmulatorBackend, number>()
@@ -54,7 +59,7 @@ export class EmulatorStartLeaseRegistry {
     backend: EmulatorBackend,
     info: EmulatorSessionInfo,
     isRegistered: (info: EmulatorSessionInfo) => boolean,
-    options: { includeOrphaned?: boolean; shutdownDevice?: boolean } = {}
+    options: CleanupOptions = {}
   ): Promise<void> {
     this.addPendingCleanup(backend, info, isRegistered, options)
     await this.drainCleanup(backend)
@@ -79,18 +84,24 @@ export class EmulatorStartLeaseRegistry {
       return
     }
     const cleanup = Promise.allSettled(
-      [...pending.values()].map(async ({ info, isRegistered, includeOrphaned, shutdownDevice }) => {
-        if (isRegistered(info)) {
-          return
+      [...pending.values()].map(
+        async ({ info, isRegistered, includeOrphaned, shutdownDevice, releaseAfterSwitch }) => {
+          if (isRegistered(info)) {
+            return
+          }
+          if (releaseAfterSwitch) {
+            releaseAfterSwitch(info)
+            return
+          }
+          await backend.stopHelperForDevice(info.instanceId ?? info.deviceUdid, {
+            helperPid: info.helperPid,
+            includeOrphaned
+          })
+          if (shutdownDevice) {
+            await backend.shutdownDevice(info.deviceUdid)
+          }
         }
-        await backend.stopHelperForDevice(info.instanceId ?? info.deviceUdid, {
-          helperPid: info.helperPid,
-          includeOrphaned
-        })
-        if (shutdownDevice) {
-          await backend.shutdownDevice(info.deviceUdid)
-        }
-      })
+      )
     )
       .then(() => undefined)
       .finally(() => this.cleanupByBackend.delete(backend))
@@ -102,7 +113,7 @@ export class EmulatorStartLeaseRegistry {
     backend: EmulatorBackend,
     info: EmulatorSessionInfo,
     isRegistered: (info: EmulatorSessionInfo) => boolean,
-    options: { includeOrphaned?: boolean; shutdownDevice?: boolean }
+    options: CleanupOptions
   ): void {
     const pending = this.pendingCleanupByBackend.get(backend) ?? new Map()
     const key = info.instanceId ?? info.deviceUdid
@@ -110,6 +121,8 @@ export class EmulatorStartLeaseRegistry {
     pending.set(key, {
       info,
       isRegistered,
+      releaseAfterSwitch:
+        !existing || existing.releaseAfterSwitch ? options.releaseAfterSwitch : undefined,
       includeOrphaned: options.includeOrphaned === true || existing?.includeOrphaned === true,
       shutdownDevice: options.shutdownDevice === true || existing?.shutdownDevice === true
     })

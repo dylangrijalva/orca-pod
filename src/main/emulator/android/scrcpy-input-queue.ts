@@ -1,7 +1,7 @@
 import { isUSKeyboardText } from '../../../shared/emulator/emulator-keyboard-frame'
 import { EmulatorError } from '../emulator-errors'
 import { planEmulatorTextInput } from '../emulator-text-input-plan'
-import { sendScrcpyButton } from './scrcpy-control-input'
+import { hasActiveScrcpyTouch, sendScrcpyButton } from './scrcpy-control-input'
 import {
   claimScrcpyUhidKeyboard,
   createScrcpyUhidKeyboard,
@@ -40,6 +40,10 @@ class ScrcpyInputQueue {
   private nextPasteAt = 0
 
   constructor(private readonly control: ScrcpyControlTarget) {}
+
+  get busy(): boolean {
+    return this.draining
+  }
 
   enqueue(item: Queued): boolean {
     // Typed characters batch into one paste while they wait, so only explicit pastes are capped.
@@ -148,6 +152,10 @@ function sleep(ms: number): Promise<void> {
 }
 
 const queues = new WeakMap<ScrcpyControlTarget, ScrcpyInputQueue>()
+
+export function canSuspendScrcpyInput(control: ScrcpyControlTarget): boolean {
+  return !queues.get(control)?.busy && !hasActiveScrcpyTouch(control)
+}
 
 function queueFor(control: ScrcpyControlTarget): ScrcpyInputQueue {
   let queue = queues.get(control)

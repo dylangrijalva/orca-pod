@@ -4,6 +4,8 @@ import type { AndroidCommandRunner } from './android-command-runner'
 import type { AndroidStreamHandle, StartAndroidStream } from './android-stream-session-starter'
 import { scrcpyVideoRegistry } from '../scrcpy-video-registry'
 
+const WARM_DISPLAY_MS = 60_000
+
 export type AndroidStreamControllerDeps = {
   runner: AndroidCommandRunner
   sdk: () => AndroidSdkPaths
@@ -22,17 +24,23 @@ type StreamClaim = {
 
 export class AndroidStreamController {
   private readonly claims = new Map<string, StreamClaim>()
+  private warm: { serial: string; claim: StreamClaim; timer: NodeJS.Timeout } | null = null
+  private disposed = false
 
   constructor(private readonly deps: AndroidStreamControllerDeps) {}
 
   start(serial: string, instanceId?: string, transportId?: string): Promise<EmulatorSessionInfo> {
+    if (this.disposed) {
+      return Promise.reject(new Error('Android display service is closing.'))
+    }
     const previous = this.claims.get(serial)
     if (
       previous &&
       previous.instanceId === instanceId &&
       (!previous.info || this.isReusable(previous.info))
     ) {
-      return previous.result
+      this.cancelExpiry(previous)
+      return previous.info ? Promise.resolve(previous.info) : previous.result
     }
     this.stop(serial)
     const lifetime = new AbortController()
@@ -90,9 +98,48 @@ export class AndroidStreamController {
   stop(serial: string, instanceId?: string): void {
     const claim = this.claims.get(serial)
     if (claim && (!instanceId || claim.instanceId === instanceId)) {
+      this.cancelExpiry(claim)
       this.claims.delete(serial)
       claim.lifetime.abort()
       claim.handle?.close()
+    }
+  }
+
+  releaseAfterSwitch(info: EmulatorSessionInfo): void {
+    const serial = info.deviceUdid
+    const claim = this.claims.get(serial)
+    if (!claim?.info || claim.info.streamUrl !== info.streamUrl) {
+      return
+    }
+    const streamUrl = info.instanceId && claim.handle?.renewDisplay?.()
+    if (!streamUrl) {
+      this.stop(serial, info.instanceId)
+      return
+    }
+    if (this.warm) {
+      this.stop(this.warm.serial, this.warm.claim.instanceId)
+    }
+    claim.info = { ...claim.info, streamUrl }
+    const timer = setTimeout(() => {
+      if (this.warm?.timer === timer && this.claims.get(serial) === claim) {
+        this.stop(serial, claim.instanceId)
+      }
+    }, WARM_DISPLAY_MS)
+    timer.unref()
+    this.warm = { serial, claim, timer }
+  }
+
+  dispose(): void {
+    this.disposed = true
+    for (const serial of this.claims.keys()) {
+      this.stop(serial)
+    }
+  }
+
+  private cancelExpiry(claim: StreamClaim): void {
+    if (this.warm?.claim === claim) {
+      clearTimeout(this.warm.timer)
+      this.warm = null
     }
   }
 }

@@ -26,6 +26,11 @@ const TOUCH_ACTION: Record<ScrcpyTouchPhase, ScrcpyTouchAction> = {
 // Replayed gestures keep the 300 ms duration of the adb swipe they replace.
 const GESTURE_DURATION_MS = 300
 const GESTURE_STEP_MS = 16
+const heldTouches = new WeakSet<ScrcpyControlTarget>()
+
+export function hasActiveScrcpyTouch(control: ScrcpyControlTarget): boolean {
+  return heldTouches.has(control)
+}
 
 export function sendScrcpyTouch(
   control: ScrcpyControlTarget,
@@ -38,7 +43,7 @@ export function sendScrcpyTouch(
     return false
   }
   const pixel = normalizedToDevicePixels(x, y, size)
-  return control.sendControl(
+  const sent = control.sendControl(
     encodeInjectTouchEvent({
       action: TOUCH_ACTION[phase],
       x: pixel.x,
@@ -47,6 +52,12 @@ export function sendScrcpyTouch(
       screenHeight: size.height
     })
   )
+  if (sent && phase === 'begin') {
+    heldTouches.add(control)
+  } else if (sent && phase === 'end') {
+    heldTouches.delete(control)
+  }
+  return sent
 }
 
 export function sendScrcpyTap(control: ScrcpyControlTarget, x: number, y: number): boolean {

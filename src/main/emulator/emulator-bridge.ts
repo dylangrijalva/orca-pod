@@ -69,8 +69,11 @@ export class EmulatorBridge {
   ): Promise<void> {
     const previous = this.sessionRegistry.registerActive(worktreeId, info, options)
     if (previous) {
-      await this.startLeases.cleanupWhenIdle(this.androidBackend, previous, (candidate) =>
-        this.sessionRegistry.hasActiveWorktreeForSession(candidate.deviceUdid)
+      await this.startLeases.cleanupWhenIdle(
+        this.androidBackend,
+        previous,
+        (candidate) => this.sessionRegistry.hasActiveWorktreeForSession(candidate.deviceUdid),
+        { releaseAfterSwitch: (candidate) => this.androidBackend.releaseAfterSwitch(candidate) }
       )
     }
   }
@@ -98,11 +101,8 @@ export class EmulatorBridge {
     device?: string
   ): Promise<EmulatorSessionInfo | null> {
     const active = this.getActiveForWorktree(worktreeId)
-    if (!active) {
-      return null
-    }
     const backend = this.backendForActiveWorktree(worktreeId)
-    if (!backend) {
+    if (!active || !backend) {
       return null
     }
     if (device) {
@@ -291,6 +291,7 @@ export class EmulatorBridge {
 
   async destroyAllSessions(): Promise<void> {
     this.tearingDown = true
+    this.androidBackend.disposeStreams()
     await sessionTeardown.closeEmulatorSessions(this.sessionRegistry, this.backends)
   }
 

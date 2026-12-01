@@ -80,6 +80,23 @@ export class ScrcpyVideoRegistry {
     return this.entries.get(deviceId)?.control ?? null
   }
 
+  renewDisplay(deviceId: string): string | null {
+    const entry = this.entries.get(deviceId)
+    if (!entry) {
+      return null
+    }
+    this.entries.delete(deviceId)
+    const nextId = randomUUID()
+    this.entries.set(nextId, entry)
+    const subscribers = [...entry.subscribers]
+    entry.subscribers.clear()
+    entry.setVideoPaused?.(true)
+    for (const subscriber of subscribers) {
+      subscriber({ type: 'end' })
+    }
+    return nextId
+  }
+
   pushMeta(deviceId: string, meta: ScrcpyVideoMeta): void {
     const entry = this.entries.get(deviceId)
     if (!entry) {

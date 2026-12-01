@@ -171,7 +171,7 @@ export class AndroidEmulatorBackend implements EmulatorBackend {
   async bootAvdInstance(avdName: string): Promise<string> {
     const serial = await this.lifecycle.ensureBooted(avdName)
     const target = await this.lifecycle.resolve(serial)
-    if (!target.instanceId || (await this.lifecycle.avdName(serial)) !== avdName) {
+    if (!target.instanceId || (await this.lifecycle.avdName(target)) !== avdName) {
       throw missingAndroidInstance()
     }
     return target.instanceId
@@ -186,7 +186,7 @@ export class AndroidEmulatorBackend implements EmulatorBackend {
         'Could not identify this Android emulator. Check its ADB connection and reconnect.'
       )
     }
-    const avdName = await this.lifecycle.avdName(serial)
+    const avdName = await this.lifecycle.avdName(target)
     if (deviceId !== serial && !isAndroidInstanceId(deviceId) && avdName !== deviceId) {
       throw missingAndroidInstance()
     }
@@ -205,6 +205,14 @@ export class AndroidEmulatorBackend implements EmulatorBackend {
       const target = await this.lifecycle.resolve(deviceId)
       this.streams.stop(target.serial, target.instanceId)
     }
+  }
+
+  releaseAfterSwitch(info: EmulatorSessionInfo): void {
+    this.streams.releaseAfterSwitch(info)
+  }
+
+  disposeStreams(): void {
+    this.streams.dispose()
   }
 
   async shutdownDevice(deviceId: string): Promise<string> {

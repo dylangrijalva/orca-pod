@@ -3,8 +3,9 @@ import { scrcpyVideoRegistry } from '../scrcpy-video-registry'
 import type { AndroidCommandRunner } from './android-command-runner'
 import type { AndroidSdkPaths } from './android-sdk-discovery'
 import { ScrcpyStreamSession } from './scrcpy-stream-session'
+import { canSuspendScrcpyInput } from './scrcpy-input-queue'
 
-export type AndroidStreamHandle = { close: () => void }
+export type AndroidStreamHandle = { close: () => void; renewDisplay?: () => string | null }
 
 export type StartAndroidStreamParams = {
   runner: AndroidCommandRunner
@@ -39,7 +40,7 @@ export const startAndroidStreamSession: StartAndroidStream = async ({
 }) => {
   let session: ScrcpyStreamSession | null = null
   // Register before startup so early config/keyframes enter the replay cache.
-  const streamId = scrcpyVideoRegistry.register(
+  let streamId = scrcpyVideoRegistry.register(
     serial,
     instanceId,
     () => session?.close(),
@@ -78,6 +79,17 @@ export const startAndroidStreamSession: StartAndroidStream = async ({
       backend: 'android'
     },
     handle: {
+      renewDisplay: () => {
+        if (!session || !canSuspendScrcpyInput(session)) {
+          return null
+        }
+        const nextId = scrcpyVideoRegistry.renewDisplay(streamId)
+        if (!nextId) {
+          return null
+        }
+        streamId = nextId
+        return `scrcpy://${streamId}`
+      },
       close: () => {
         if (closed) {
           return
