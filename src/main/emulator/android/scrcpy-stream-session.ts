@@ -64,10 +64,10 @@ export class ScrcpyStreamSession implements ScrcpyControlTarget {
   private controlSocket: Socket | null = null
   private readonly pendingVideo = new RelayFrameBuffer()
   private metaSeen = false
+  private keyFrameSeen = false
   private controlReady = false
   private forwardCreated = false
   private currentVideoSize: H264PictureSize | null = null
-  private headerStripped = false
   private closed = false
   private readonly ready: Promise<void>
   private resolveReady: (() => void) | null = null
@@ -106,7 +106,7 @@ export class ScrcpyStreamSession implements ScrcpyControlTarget {
       session.uhidKeyboard = deployed.uhidKeyboard
       options.signal.throwIfAborted()
       session.spawnServer()
-      session.connectSockets()
+      session.openVideoSocket(0)
       const abort = () => session.fail('Android display startup was cancelled.')
       options.signal.addEventListener('abort', abort, { once: true })
       const timeout = setTimeout(
@@ -143,16 +143,12 @@ export class ScrcpyStreamSession implements ScrcpyControlTarget {
     this.server.on('error', (error) => this.fail(error.message))
     this.server.on('exit', (code) => {
       emulatorProbe('scrcpy.server.exit', { code, log: serverLog.text().trim() })
-      if (!this.metaSeen || !this.controlReady) {
+      if (!this.keyFrameSeen || !this.controlReady) {
         this.fail('scrcpy server exited before the video stream started')
         return
       }
       this.close()
     })
-  }
-
-  private connectSockets(): void {
-    this.openVideoSocket(0)
   }
 
   // adb can accept TCP before scrcpy is ready; require its dummy byte before connecting control.
@@ -209,7 +205,13 @@ export class ScrcpyStreamSession implements ScrcpyControlTarget {
       this.checkReady()
     })
     socket.on('error', (error) => this.fail(error.message))
-    socket.once('close', () => this.fail('Android input connection closed.'))
+    socket.once('close', () =>
+      this.fail(
+        this.keyFrameSeen
+          ? 'Android input connection closed.'
+          : 'The Android display closed before producing a frame. Check that the device can record its screen using H.264.'
+      )
+    )
     // Device messages (UHID keyboard LED reports, clipboard) are unused; reading them keeps them from backing up.
     socket.on('data', () => {})
     this.controlSocket = socket
@@ -222,18 +224,12 @@ export class ScrcpyStreamSession implements ScrcpyControlTarget {
       buffer.append(Buffer.from(chunk))
     }
     // The first socket carries a 1-byte readiness marker + the 64-byte device name.
-    if (!this.headerStripped) {
+    if (!this.metaSeen) {
       const headerLen = DUMMY_BYTE + DEVICE_NAME_BYTES
-      if (buffer.length < headerLen) {
+      if (buffer.length < headerLen + 12) {
         return
       }
       buffer.discard(headerLen)
-      this.headerStripped = true
-    }
-    if (!this.metaSeen) {
-      if (buffer.length < 12) {
-        return
-      }
       const meta = parseScrcpyVideoMeta(buffer.peek(12))!
       this.metaSeen = true
       this.currentVideoSize = { width: meta.width, height: meta.height }
@@ -249,17 +245,20 @@ export class ScrcpyStreamSession implements ScrcpyControlTarget {
       this.fail(error instanceof Error ? error.message : String(error))
       return
     }
-    this.checkReady()
     for (const frame of frames) {
       if (frame.config) {
         this.updateVideoSize(frame.data)
       }
+      if (frame.keyFrame) {
+        this.keyFrameSeen = true
+      }
       this.callbacks.onFrame(frame)
     }
+    this.checkReady()
   }
 
   private checkReady(): void {
-    if (this.metaSeen && this.controlReady) {
+    if (this.keyFrameSeen && this.controlReady) {
       this.resolveReady?.()
       this.resolveReady = null
       this.rejectReady = null
