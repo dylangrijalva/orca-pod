@@ -64,6 +64,42 @@ export function AndroidSidebarToolbar({
   ]
   return (
     <div className="flex flex-col gap-2 border-b border-border px-3 py-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+        <h2 className="min-w-0 truncate text-xs font-semibold text-foreground">
+          {t('emulator.sidebar.title', 'Emulators')}
+        </h2>
+        <span>{t('emulator.sidebar.runningCount', '{{count}} running', { count: running })}</span>
+        <span role="status">{status}</span>
+        {isLive && (
+          <div className="ml-auto flex gap-0.5">
+            {controls.map(({ icon: Icon, label, run }) => (
+              <Tooltip key={label}>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={label}
+                    disabled={loading}
+                    onClick={run}
+                  >
+                    <Icon className="size-3.5" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" sideOffset={4}>
+                  {label}
+                </TooltipContent>
+              </Tooltip>
+            ))}
+          </div>
+        )}
+        {!isLive && selected && selected.isAvailable !== false && !loading && (
+          <Button size="xs" variant="secondary" className="ml-auto" onClick={onConnect}>
+            {selected.state === 'Shutdown'
+              ? t('emulator.sidebar.launch', 'Launch')
+              : t('emulator.sidebar.reconnect', 'Reconnect')}
+          </Button>
+        )}
+      </div>
       <div className="flex min-w-0 items-center gap-1.5">
         <EmulatorDevicePicker
           androidSidebar
@@ -113,39 +149,6 @@ export function AndroidSidebarToolbar({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-      </div>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-        <span>{t('emulator.sidebar.runningCount', '{{count}} running', { count: running })}</span>
-        <span role="status">{status}</span>
-        {isLive && (
-          <div className="ml-auto flex gap-0.5">
-            {controls.map(({ icon: Icon, label, run }) => (
-              <Tooltip key={label}>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label={label}
-                    disabled={loading}
-                    onClick={run}
-                  >
-                    <Icon className="size-3.5" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom" sideOffset={4}>
-                  {label}
-                </TooltipContent>
-              </Tooltip>
-            ))}
-          </div>
-        )}
-        {!isLive && selected && selected.isAvailable !== false && !loading && (
-          <Button size="xs" variant="secondary" className="ml-auto" onClick={onConnect}>
-            {selected.state === 'Shutdown'
-              ? t('emulator.sidebar.launch', 'Launch')
-              : t('emulator.sidebar.reconnect', 'Reconnect')}
-          </Button>
-        )}
       </div>
     </div>
   )
