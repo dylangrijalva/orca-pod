@@ -1,6 +1,31 @@
 import { expect, it } from 'vitest'
 import { ScrcpyVideoRegistry, type ScrcpyVideoEvent } from './scrcpy-video-registry'
 
+it('pauses an unobserved stream after startup and replays its first frame when displayed', () => {
+  const registry = new ScrcpyVideoRegistry()
+  let paused = false
+  const id = registry.register(
+    'emulator-5554',
+    'instance',
+    () => {},
+    (value) => {
+      paused = value
+    }
+  )
+  const frame = { config: false, keyFrame: true, pts: '4', bytes: Uint8Array.of(1, 2).buffer }
+  registry.pushFrame(id, frame)
+  const control = { sendControl: () => true, videoSize: () => null }
+  registry.attachControl(id, control)
+  expect(paused).toBe(true)
+  expect(registry.control(id)).toBe(control)
+  const events: ScrcpyVideoEvent[] = []
+  const unsubscribe = registry.subscribe(id, (event) => events.push(event))
+  expect(paused).toBe(false)
+  expect(events).toEqual([{ type: 'frame', frame }])
+  unsubscribe()
+  expect(paused).toBe(true)
+})
+
 it('isolates subscriptions and input when the same serial acquires a new display', () => {
   const registry = new ScrcpyVideoRegistry()
   const first = registry.register('emulator-5554', 'old-instance', () => {})

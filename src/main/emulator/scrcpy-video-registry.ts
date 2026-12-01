@@ -72,6 +72,7 @@ export class ScrcpyVideoRegistry {
     const entry = this.entries.get(deviceId)
     if (entry) {
       entry.control = control
+      entry.setVideoPaused?.(entry.subscribers.size === 0)
     }
   }
 
