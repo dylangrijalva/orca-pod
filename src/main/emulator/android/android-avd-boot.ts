@@ -1,4 +1,5 @@
 import { terminalSafeLine } from '../../../shared/terminal/output/terminal-safe-text'
+import { delayUnlessAborted } from '../../../shared/concurrency/abort-aware-delay'
 import { spawnProcess } from '@orca/process-host'
 import { createOutputSink } from '@orca/process-host/bounded-output-sink'
 import type { ChildProcess } from 'node:child_process'
@@ -6,7 +7,7 @@ import { EmulatorError } from '../emulator-errors'
 import { emulatorFailureText } from '../../../shared/emulator/emulator-failure-copy'
 import type { AndroidCommandRunner } from './android-command-runner'
 import type { AndroidSdkPaths } from './android-sdk-discovery'
-import { bootCompletedArgs, isBootCompleted } from './adb-devices'
+import { bootCompletedArgs, isBootCompleted, type AndroidAdbDevice } from './adb-devices'
 import { AVD_NAME_PATTERN, bootAvdArgs } from './avd-manager'
 import {
   findRunningAvdSerial,
@@ -30,12 +31,16 @@ export type AndroidBootOptions = {
   onLaunch: (serial: string, child: ChildProcess) => void
 }
 
+const AVD_IN_USE = /\b(?:FATAL|ERROR)\s*\|\s*Running multiple emulators with the same AVD\b/i
+const AVD_LOCK_RETRY_DELAYS_MS = [500, 1000, 2000, 4000, 6000]
+
 export async function bootAndroidDevice(
   runner: AndroidCommandRunner,
   sdk: AndroidSdkPaths,
   selector: string,
   options: AndroidBootOptions
 ): Promise<string> {
+  const deadline = performance.now() + options.bootTimeoutMs
   const devices = await listConfirmedAdbDevices(runner, sdk)
   options.signal.throwIfAborted()
   if (!devices) {
@@ -50,7 +55,14 @@ export async function bootAndroidDevice(
   }
   const existing = direct?.serial ?? (await findRunningAvdSerial(runner, sdk, selector, devices))
   if (existing) {
-    return waitForAndroidBoot(runner, sdk, existing, direct ? undefined : selector, options)
+    return waitForAndroidBoot(
+      runner,
+      sdk,
+      existing,
+      direct ? undefined : selector,
+      options,
+      deadline
+    )
   }
   const launchSdk = (await options.withEmulator?.(sdk)) ?? sdk
   if (!launchSdk.emulator) {
@@ -66,6 +78,54 @@ export async function bootAndroidDevice(
       emulatorFailureText('unknownDeviceOrAvd', { device: selector })
     )
   }
+  let census = devices
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await launchAvd(runner, launchSdk.emulator, sdk, selector, census, options, deadline)
+    } catch (error) {
+      // After desktop relaunch, a powered-off guest may disconnect before its emulator releases the AVD.
+      const delay = AVD_LOCK_RETRY_DELAYS_MS[attempt]
+      if (
+        !(error instanceof EmulatorError) ||
+        error.code !== 'emulator_helper_failed' ||
+        !AVD_IN_USE.test(error.message) ||
+        delay === undefined ||
+        performance.now() + delay >= deadline
+      ) {
+        throw error
+      }
+      await delayUnlessAborted(delay, options.signal)
+      options.signal.throwIfAborted()
+      const fresh = await listConfirmedAdbDevices(runner, sdk)
+      if (
+        !fresh ||
+        (await findRunningAvdSerial(
+          runner,
+          sdk,
+          selector,
+          fresh.filter((device) => device.state === 'device')
+        ))
+      ) {
+        throw error
+      }
+      options.signal.throwIfAborted()
+      if (performance.now() >= deadline) {
+        throw error
+      }
+      census = fresh
+    }
+  }
+}
+
+async function launchAvd(
+  runner: AndroidCommandRunner,
+  emulator: string,
+  sdk: AndroidSdkPaths,
+  selector: string,
+  devices: AndroidAdbDevice[],
+  options: AndroidBootOptions,
+  deadline: number
+): Promise<string> {
   const reservation = await reserveAndroidConsolePort(
     new Set(devices.map((device) => device.serial))
   )
@@ -74,7 +134,7 @@ export async function bootAndroidDevice(
     options.signal.throwIfAborted()
     const serial = `emulator-${reservation.port}`
     child = spawnProcess({
-      program: launchSdk.emulator,
+      program: emulator,
       args: [...bootAvdArgs(selector, { noWindow: true }), '-port', String(reservation.port)],
       stdio: ['ignore', 'pipe', 'pipe']
     })
@@ -90,16 +150,17 @@ export async function bootAndroidDevice(
     })
     child.unref()
     options.onLaunch(serial, child)
-    return await waitForAndroidBoot(
-      runner,
-      sdk,
-      serial,
-      selector,
-      options,
-      () =>
-        failure &&
-        (terminalSafeLine(output.text().trim().split(/\r?\n/).slice(-3).join(' ')) || failure)
-    )
+    return await waitForAndroidBoot(runner, sdk, serial, selector, options, deadline, () => {
+      if (!failure) {
+        return undefined
+      }
+      const lines = output.text().trim().split(/\r?\n/)
+      return (
+        terminalSafeLine(
+          lines.find((line) => AVD_IN_USE.test(line)) ?? lines.slice(-3).join(' ')
+        ) || failure
+      )
+    })
   } catch (error) {
     if (child) {
       await terminateAndroidChild(child)
@@ -118,9 +179,9 @@ async function waitForAndroidBoot(
   serial: string,
   avdName: string | undefined,
   options: AndroidBootOptions,
+  deadline: number,
   failure?: () => string | undefined
 ): Promise<string> {
-  const deadline = performance.now() + options.bootTimeoutMs
   do {
     options.signal.throwIfAborted()
     const detail = failure?.()
