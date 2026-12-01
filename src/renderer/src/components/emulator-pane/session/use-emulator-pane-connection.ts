@@ -111,7 +111,11 @@ export function useEmulatorPaneConnection(
         void refreshDevices()
         return
       }
-      setDevices((current) => markSimulatorDeviceShutdown(current, target))
+      if (androidSidebar) {
+        setSelectedUdid(session?.info?.avdName ?? null)
+      } else {
+        setDevices((current) => markSimulatorDeviceShutdown(current, target))
+      }
       setSession(null)
       liveTargetRef.current = null
       suppressAutoAttachRef.current = true
@@ -123,14 +127,37 @@ export function useEmulatorPaneConnection(
         useAppStore.getState().setTabLabel(tabId, row?.name || SIMULATOR_DEFAULT_TAB_LABEL)
       }
     },
-    [devices, refreshDevices, resetVisualOrientation, selectedUdid, session, setDevices, tabId]
+    [
+      androidSidebar,
+      devices,
+      refreshDevices,
+      resetVisualOrientation,
+      selectedUdid,
+      session,
+      setDevices,
+      tabId
+    ]
   )
 
   // Unlike iOS MJPEG, a dead Android stream never reconnects itself; show it disconnected so Connect restarts it.
+  const disconnectedAvd = session?.info?.avdName
   const markStreamLost = useCallback(() => {
+    const lost = liveTargetRef.current
     liveTargetRef.current = null
     setSession((s) => s && { ...s, attached: false })
-  }, [])
+    if (androidSidebar && lost) {
+      void refreshDevices().then((rows) => {
+        // A dead helper can reconnect to its live VM. A stopped VM offers Launch by AVD name.
+        if (
+          mountedRef.current &&
+          !liveTargetRef.current &&
+          rows.some((row) => row.udid === disconnectedAvd && row.state === 'Shutdown')
+        ) {
+          setSelectedUdid((current) => (current === lost ? (disconnectedAvd ?? null) : current))
+        }
+      })
+    }
+  }, [androidSidebar, disconnectedAvd, refreshDevices])
 
   return {
     controls,

@@ -28080,6 +28080,42 @@
       "starting": "Starting",
       "stopped": "Stopped",
       "otherOnServer": "Other devices on {{host}}"
+    },
+    "sidebar": {
+      "toggle": "Toggle emulator panel",
+      "actionFailed": "Device action failed.",
+      "stopping": "Stopping…",
+      "restarting": "Restarting…",
+      "booting": "Booting Android…",
+      "switching": "Connecting…",
+      "loading": "Checking devices…",
+      "connected": "Connected",
+      "disconnected": "Disconnected",
+      "actions": "Device actions",
+      "refresh": "Refresh devices",
+      "capture": "Save screenshot",
+      "power": "Power button",
+      "volumeUp": "Volume up",
+      "volumeDown": "Volume down",
+      "restart": "Restart emulator",
+      "stop": "Shut down emulator",
+      "runningCount": "{{count}} running",
+      "launch": "Launch",
+      "reconnect": "Reconnect",
+      "avdMemory": "{{memory}} MB of guest RAM per running instance",
+      "runningDevices": "Running devices",
+      "available": "Launch an AVD",
+      "title": "Emulators"
+    },
+    "controls": {
+      "back": "Back",
+      "home": "Home",
+      "recents": "Recents",
+      "rotate": "Rotate"
+    },
+    "capture": {
+      "waitForFrame": "Wait for the device screen before taking a screenshot.",
+      "failed": "Could not capture the Android screen."
     }
   },
   "ephemeralVm": {

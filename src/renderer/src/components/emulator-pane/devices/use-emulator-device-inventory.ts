@@ -41,7 +41,7 @@ export function useEmulatorDeviceInventory(
           }>(emulatorRuntimeTarget(worktreeId), 'emulator.availability', {})
           throw new Error(emulatorMessageText(android))
         }
-        const next = markSimulatorDeviceBooted(list, bootedTarget)
+        const next = androidOnly ? list : markSimulatorDeviceBooted(list, bootedTarget)
         if (!mountedRef.current || generation !== refreshGeneration.current) {
           return next
         }
@@ -66,13 +66,13 @@ export function useEmulatorDeviceInventory(
 
   const markDeviceBooted = useCallback(
     (rows: SimulatorDeviceRow[], target?: string | null) => {
-      const next = markSimulatorDeviceBooted(rows, target)
+      const next = androidOnly ? rows : markSimulatorDeviceBooted(rows, target)
       if (mountedRef.current && next !== rows) {
         setDevices(next)
       }
       return next
     },
-    [mountedRef]
+    [androidOnly, mountedRef]
   )
   return { devices, setDevices, refreshDevices, deviceRefreshErrorRef, markDeviceBooted }
 }
