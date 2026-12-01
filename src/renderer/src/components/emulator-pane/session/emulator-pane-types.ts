@@ -14,6 +14,7 @@ export type SimulatorDeviceRow = {
   availabilityError?: string
   osVersion?: string
   apiLevel?: string
+  configuredMemoryMb?: number
 }
 
 export type EmulatorStreamInfo = {

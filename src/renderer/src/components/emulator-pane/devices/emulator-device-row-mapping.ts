@@ -13,6 +13,7 @@ export type RawEmulatorDevice = {
   availabilityError?: string
   osVersion?: string
   apiLevel?: string
+  configuredMemoryMb?: number
 }
 
 export function toSimulatorDeviceRows(raw: RawEmulatorDevice[]): SimulatorDeviceRow[] {
@@ -23,6 +24,7 @@ export function toSimulatorDeviceRows(raw: RawEmulatorDevice[]): SimulatorDevice
     availabilityError: device.availabilityError,
     osVersion: device.osVersion,
     apiLevel: device.apiLevel,
+    configuredMemoryMb: device.configuredMemoryMb,
     udid: device.id,
     instanceId: device.instanceId,
     avdName: device.avdName,

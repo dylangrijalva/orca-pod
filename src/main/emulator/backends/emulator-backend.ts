@@ -22,6 +22,7 @@ export type EmulatorDevice = {
   availabilityError?: string
   osVersion?: string
   apiLevel?: string
+  configuredMemoryMb?: number
 }
 
 export type EmulatorBackendCapabilities = {
@@ -64,7 +65,7 @@ export type EmulatorBackend = {
     deviceId: string,
     options?: { helperPid?: number; includeOrphaned?: boolean }
   ): Promise<void>
-  shutdownDevice(deviceId: string): Promise<void>
+  shutdownDevice(deviceId: string): Promise<void | string>
   isSessionReusable(info: EmulatorSessionInfo): Promise<boolean>
 
   tap(deviceId: string, x: number, y: number): Promise<void>

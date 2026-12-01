@@ -87,6 +87,13 @@ export function EmulatorDevicePicker({
               .filter(Boolean)
               .join(' · ')}
           </div>
+          {androidSidebar && device.state === 'Shutdown' && device.configuredMemoryMb && (
+            <div className="text-xs text-muted-foreground">
+              {t('emulator.sidebar.avdMemory', '{{memory}} MB of guest RAM per running instance', {
+                memory: device.configuredMemoryMb
+              })}
+            </div>
+          )}
           {device.isAvailable === false && (
             <div className="text-xs text-muted-foreground">
               {device.availabilityError ||

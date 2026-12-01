@@ -1,3 +1,4 @@
+import type { EmulatorSessionInfo } from './emulator-types'
 import { getEmulatorOpeningMode } from '../../shared/emulator/emulator-opening-preferences'
 import type { GlobalSettings } from '../../shared/settings/global-settings-types'
 import type {
@@ -49,7 +50,7 @@ export function resolveEmulatorOpeningPreference(
 ): { device: string } | { selectionRequired: EmulatorSelectionRequired } {
   const currentDevice = findBootedWorkspaceDevice(devices, current)
   if (currentDevice) {
-    return { device: currentDevice.id }
+    return { device: currentDevice.instanceId ?? currentDevice.id }
   }
   const mode = getEmulatorOpeningMode(settings)
   if (mode === 'ask') {
@@ -87,5 +88,21 @@ export function resolveEmulatorOpeningPreference(
   }
   return candidate.isAvailable === false
     ? { selectionRequired: 'unavailable' }
-    : { device: candidate.id }
+    : { device: candidate.instanceId ?? candidate.id }
+}
+
+export function rememberWorkspaceAvd(
+  previous: NonNullable<GlobalSettings['mobileEmulatorWorkspaceAvds']>,
+  worktreeId: string | undefined,
+  session: EmulatorSessionInfo
+): GlobalSettings['mobileEmulatorWorkspaceAvds'] {
+  const avdName = session.backend === 'android' ? session.avdName : undefined
+  if (
+    !worktreeId ||
+    previous.find((entry) => entry.worktreeId === worktreeId)?.avdName === avdName
+  ) {
+    return undefined
+  }
+  const other = previous.filter((entry) => entry.worktreeId !== worktreeId)
+  return avdName ? [{ worktreeId, avdName }, ...other].slice(0, 100) : other
 }

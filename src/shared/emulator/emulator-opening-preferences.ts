@@ -21,4 +21,5 @@ export function getEmulatorOpeningMode(settings: {
 export type EmulatorOpeningSettings = {
   mobileEmulatorOpeningMode?: EmulatorOpeningMode
   mobileEmulatorRecentDevices?: EmulatorDevicePreference[]
+  mobileEmulatorWorkspaceAvds?: { worktreeId: string; avdName: string }[]
 }

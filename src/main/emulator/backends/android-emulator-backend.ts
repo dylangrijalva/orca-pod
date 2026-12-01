@@ -180,8 +180,17 @@ export class AndroidEmulatorBackend implements EmulatorBackend {
     return (await this.lifecycle.resolve(deviceOrName)).serial
   }
 
+  async bootAvdInstance(avdName: string): Promise<string> {
+    const serial = await this.lifecycle.ensureBooted(avdName)
+    const target = await this.lifecycle.resolve(serial)
+    if (!target.instanceId || (await this.lifecycle.avdName(serial)) !== avdName) {
+      throw missingAndroidInstance()
+    }
+    return target.instanceId
+  }
+
   async startSession(deviceId: string): Promise<EmulatorSessionInfo> {
-    const serial = await this.ensureBooted(deviceId)
+    const serial = await this.lifecycle.ensureBooted(deviceId)
     const target = await this.lifecycle.resolve(isAndroidInstanceId(deviceId) ? deviceId : serial)
     if (/^emulator-\d+$/.test(serial) && !target.instanceId) {
       throw new EmulatorError(
@@ -308,10 +317,6 @@ export class AndroidEmulatorBackend implements EmulatorBackend {
   ): Promise<T> {
     const target = await this.lifecycle.resolve(deviceId)
     return run(runnerForAndroidTarget(this.runner, target), this.requireSdk(), target.serial)
-  }
-
-  async ensureBooted(deviceOrName: string): Promise<string> {
-    return this.lifecycle.ensureBooted(deviceOrName)
   }
 
   private requireSdk(): AndroidSdkPaths {

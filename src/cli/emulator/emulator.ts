@@ -127,7 +127,7 @@ export const EMULATOR_HANDLERS: Record<string, CommandHandler> = {
   },
   'emulator attach': async ({ flags, client, cwd, json }) => {
     const target = await getEmulatorCommandTarget(flags, cwd, client)
-    const device = getOptionalStringFlag(flags, 'device')
+    const device = target.device ?? target.emulator
     const focus = flags.get('focus') === true
     // Cold boots and wedged-simulator recovery can exceed the normal RPC timeout.
     const res = await client.call(

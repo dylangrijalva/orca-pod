@@ -15,15 +15,13 @@ import type { EmulatorActiveSession, EmulatorSessionInfo } from '../../emulator/
 import type { SimulatorDevice } from '../../emulator/simctl-simulator-devices'
 import type { EmulatorDevice } from '../../emulator/backends/emulator-backend'
 import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
+import type { EmulatorOpeningSettings } from '../../../shared/emulator/emulator-opening-preferences'
 
-type EmulatorHostSettings = Pick<
-  GlobalSettings,
-  | 'mobileEmulatorEnabled'
-  | 'mobileEmulatorDefaultDeviceUdid'
-  | 'androidSdkPath'
-  | 'mobileEmulatorOpeningMode'
-  | 'mobileEmulatorRecentDevices'
->
+type EmulatorHostSettings = EmulatorOpeningSettings &
+  Pick<
+    GlobalSettings,
+    'mobileEmulatorEnabled' | 'mobileEmulatorDefaultDeviceUdid' | 'androidSdkPath'
+  >
 
 export type RuntimeEmulatorCommandHost = {
   getEmulatorBridge(): EmulatorBridge | null
@@ -32,7 +30,9 @@ export type RuntimeEmulatorCommandHost = {
   resolveEmulatorCleanupWorkspaceId(selector: string): Promise<string>
   getAuthoritativeWindowId(): number
   getSettings(): EmulatorHostSettings
-  updateEmulatorSettings?(updates: Pick<GlobalSettings, 'mobileEmulatorRecentDevices'>): void
+  updateEmulatorSettings?(
+    updates: Pick<GlobalSettings, 'mobileEmulatorRecentDevices' | 'mobileEmulatorWorkspaceAvds'>
+  ): void
 }
 
 type EmulatorTargetParams = { device?: string; emulator?: string; worktree?: string }
@@ -43,8 +43,8 @@ export class RuntimeEmulatorCommands {
     this.attachCommands = new RuntimeEmulatorAttach(
       host,
       () => this.requireEmulatorBridge(),
-      (worktreeId, info, focus) => {
-        this.notifyRendererEmulatorAutoAttach(worktreeId, info)
+      (worktreeId, info, focus, sidebar) => {
+        this.notifyRendererEmulatorAutoAttach(worktreeId, info, sidebar)
         if (focus) {
           this.notifyRendererEmulatorPaneFocus(worktreeId)
         }
@@ -73,25 +73,18 @@ export class RuntimeEmulatorCommands {
     return RuntimeEmulatorCommands.OK
   }
 
-  async emulatorGesture(params: {
-    points: EmulatorGesturePoint[]
-    device?: string
-    emulator?: string
-    worktree?: string
-  }): Promise<{ ok: true }> {
+  async emulatorGesture(
+    params: EmulatorTargetParams & { points: EmulatorGesturePoint[] }
+  ): Promise<{ ok: true }> {
     const bridge = this.requireEmulatorBridge()
     const worktreeId = await this.resolveWorktreeId(params.worktree)
     await bridge.gesture(params.points, { device: params.device ?? params.emulator, worktreeId })
     return RuntimeEmulatorCommands.OK
   }
 
-  async emulatorType(params: {
-    text: string
-    paste?: boolean
-    device?: string
-    emulator?: string
-    worktree?: string
-  }): Promise<{ ok: true }> {
+  async emulatorType(
+    params: EmulatorTargetParams & { text: string; paste?: boolean }
+  ): Promise<{ ok: true }> {
     const bridge = this.requireEmulatorBridge()
     const worktreeId = await this.resolveWorktreeId(params.worktree)
     const target = { device: params.device ?? params.emulator, worktreeId }
@@ -163,10 +156,13 @@ export class RuntimeEmulatorCommands {
 
   async emulatorList(
     params: { worktree?: string } = {}
-  ): Promise<{ sessions: EmulatorActiveSession[] }> {
+  ): Promise<{ sessions: EmulatorActiveSession[]; preferredAvdName?: string }> {
     const bridge = this.requireEmulatorBridge()
     const worktreeId = await this.resolveWorktreeId(params.worktree)
-    return { sessions: await bridge.listActiveSessions(worktreeId) }
+    const sessions = await bridge.listActiveSessions(worktreeId)
+    const preferences = this.host.getSettings().mobileEmulatorWorkspaceAvds
+    const preferred = worktreeId && preferences?.find((entry) => entry.worktreeId === worktreeId)
+    return preferred ? { sessions, preferredAvdName: preferred.avdName } : { sessions }
   }
 
   async emulatorUnregisterActive(params: { worktree?: string }): Promise<{ ok: true }> {
@@ -321,8 +317,12 @@ export class RuntimeEmulatorCommands {
     this.sendToRenderer('emulator:pane-focus', { worktreeId })
   }
 
-  private notifyRendererEmulatorAutoAttach(worktreeId: string, info: EmulatorSessionInfo): void {
-    this.sendToRenderer('ui:emulatorAutoAttach', { worktreeId, info })
+  private notifyRendererEmulatorAutoAttach(
+    worktreeId: string,
+    info: EmulatorSessionInfo,
+    sidebar?: boolean
+  ): void {
+    this.sendToRenderer('ui:emulatorAutoAttach', { worktreeId, info, sidebar })
   }
 
   async emulatorExecRaw(params: {

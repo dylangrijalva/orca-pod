@@ -22,8 +22,12 @@ export class EmulatorSessionRegistry {
     worktreeId: string,
     info: EmulatorSessionInfo,
     options: { managed?: boolean; backend?: EmulatorBackendKind } = {}
-  ): void {
+  ): EmulatorSessionInfo | null {
+    const previous = this.getActiveForWorktree(worktreeId)
     const key = info.deviceUdid
+    if (info.instanceId && this.sessions.get(key)?.instanceId !== info.instanceId) {
+      this.clearSessionAndWorktrees(key)
+    }
     this.sessions.set(key, {
       deviceUdid: info.deviceUdid,
       instanceId: info.instanceId,
@@ -39,6 +43,11 @@ export class EmulatorSessionRegistry {
       streamCodec: info.streamCodec ?? 'mjpeg'
     })
     this.activeByWorktree.set(worktreeId, key)
+    if (previous?.backend === 'android' && !this.hasActiveWorktreeForSession(previous.deviceUdid)) {
+      this.sessions.delete(previous.deviceUdid)
+      return previous
+    }
+    return null
   }
 
   unregisterWorktree(worktreeId: string): void {
@@ -125,11 +134,17 @@ export class EmulatorSessionRegistry {
       for (const session of managed.filter((candidate) => candidate.backend === kind)) {
         // A reattach during the census replaced this record; the census predates it.
         const replaced = this.sessions.get(session.deviceUdid) !== session
-        if (running === null || replaced || running.includes(session.deviceUdid)) {
+        if (
+          running === null ||
+          replaced ||
+          running.includes(session.instanceId ?? session.deviceUdid)
+        ) {
           live = live || this.sessions.has(session.deviceUdid)
         } else {
           this.clearSessionAndWorktrees(session.deviceUdid)
-          void backend?.stopHelperForDevice(session.deviceUdid).catch(() => {})
+          void backend
+            ?.stopHelperForDevice(session.instanceId ?? session.deviceUdid)
+            .catch(() => {})
         }
       }
     }

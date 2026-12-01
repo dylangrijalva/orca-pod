@@ -1,3 +1,4 @@
+import type { EmulatorAutoAttach } from './emulator-api'
 import { ipcRenderer } from 'electron'
 import type { PreloadApi } from '../../api-types'
 
@@ -94,19 +95,8 @@ export const emulatorApi = {
     ipcRenderer.on('emulator:pane-focus', listener)
     return () => ipcRenderer.removeListener('emulator:pane-focus', listener)
   },
-  onAutoAttach: (
-    callback: (data: {
-      worktreeId: string
-      info: { deviceUdid: string; streamUrl: string; wsUrl: string; axUrl?: string }
-    }) => void
-  ): (() => void) => {
-    const listener = (
-      _event: Electron.IpcRendererEvent,
-      data: {
-        worktreeId: string
-        info: { deviceUdid: string; streamUrl: string; wsUrl: string; axUrl?: string }
-      }
-    ) => callback(data)
+  onAutoAttach: (callback: (data: EmulatorAutoAttach) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, data: EmulatorAutoAttach) => callback(data)
     ipcRenderer.on('ui:emulatorAutoAttach', listener)
     return () => ipcRenderer.removeListener('ui:emulatorAutoAttach', listener)
   }

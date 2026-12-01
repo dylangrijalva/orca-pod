@@ -38,7 +38,7 @@ export class EmulatorStartLeaseRegistry {
           if (options.cleanupIfUnused) {
             this.addPendingCleanup(backend, info, isRegistered, {
               includeOrphaned: true,
-              shutdownDevice: true
+              shutdownDevice: backend.kind !== 'android'
             })
           }
           await this.release(backend)
@@ -83,7 +83,7 @@ export class EmulatorStartLeaseRegistry {
         if (isRegistered(info)) {
           return
         }
-        await backend.stopHelperForDevice(info.deviceUdid, {
+        await backend.stopHelperForDevice(info.instanceId ?? info.deviceUdid, {
           helperPid: info.helperPid,
           includeOrphaned
         })
@@ -105,8 +105,9 @@ export class EmulatorStartLeaseRegistry {
     options: { includeOrphaned?: boolean; shutdownDevice?: boolean }
   ): void {
     const pending = this.pendingCleanupByBackend.get(backend) ?? new Map()
-    const existing = pending.get(info.deviceUdid)
-    pending.set(info.deviceUdid, {
+    const key = info.instanceId ?? info.deviceUdid
+    const existing = pending.get(key)
+    pending.set(key, {
       info,
       isRegistered,
       includeOrphaned: options.includeOrphaned === true || existing?.includeOrphaned === true,

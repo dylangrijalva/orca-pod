@@ -18,7 +18,7 @@ export const EMULATOR_COMMAND_SPECS: CommandSpec[] = [
     path: ['emulator', 'attach'],
     summary: 'Attach/start helper for a device and make it active for the worktree',
     usage: 'orca emulator attach [device] [--worktree <selector>] [--focus] [--json]',
-    allowedFlags: [...GLOBAL_FLAGS, 'worktree', 'focus', 'device'],
+    allowedFlags: [...GLOBAL_FLAGS, 'worktree', 'focus', 'device', 'emulator'],
     positionalArgs: ['device']
   },
   {

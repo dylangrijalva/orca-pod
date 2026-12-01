@@ -69,6 +69,12 @@ export async function getEmulatorCommandTarget(
 ): Promise<EmulatorCliTarget> {
   const device = getOptionalStringFlag(flags, 'device')
   const emulator = getOptionalStringFlag(flags, 'emulator')
+  if (device && emulator && device !== emulator) {
+    throw new RuntimeClientError(
+      'invalid_argument',
+      'Choose one target with --device or --emulator.'
+    )
+  }
   const worktree = await getEmulatorWorktreeSelector(flags, cwd, client)
   if (device || emulator) {
     return {

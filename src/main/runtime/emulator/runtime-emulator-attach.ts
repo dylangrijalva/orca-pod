@@ -1,9 +1,11 @@
 import type { EmulatorBridge } from '../../emulator/emulator-bridge'
 import { EmulatorError } from '../../emulator/emulator-errors'
+import { isAndroidInstanceId } from '../../emulator/android/android-instance-identity'
 import { emulatorFailureText } from '../../../shared/emulator/emulator-failure-copy'
 import { resolveDefaultAttachDevice } from '../../emulator/emulator-default-attach-device'
 import {
   rememberEmulatorDevice,
+  rememberWorkspaceAvd,
   resolveEmulatorOpeningPreference
 } from '../../emulator/emulator-opening-preference'
 import type { RuntimeEmulatorCommandHost } from './runtime-emulator-commands'
@@ -19,6 +21,9 @@ export type RuntimeEmulatorAttachParams = {
   backend?: EmulatorBackendKind
   worktree?: string
   focus?: boolean
+  sidebar?: boolean
+  restart?: boolean
+  restoreOnly?: boolean
   userInitiated?: boolean
 }
 type Result = {
@@ -33,10 +38,15 @@ type ListedDevice = Awaited<ReturnType<EmulatorBridge['listAllDevices']>>[number
 function namesDevice(item: ListedDevice, device: string): boolean {
   return (
     item.id === device ||
+    item.instanceId === device ||
     (item.backend === 'android' &&
       ['avd', 'emulator'].includes(item.detail ?? '') &&
       item.name === device)
   )
+}
+
+function activeSelector(session: EmulatorSessionInfo | null): string | undefined {
+  return session?.instanceId ?? session?.deviceUdid
 }
 
 function otherBackendError(backend: EmulatorBackendKind | undefined): EmulatorError {
@@ -48,14 +58,17 @@ function otherBackendError(backend: EmulatorBackendKind | undefined): EmulatorEr
 
 export class RuntimeEmulatorAttach {
   private choiceGeneration = 0
-  private readonly pendingByWorkspace = new Map<string | undefined, symbol>()
+  private requestNumber = 0
+  private unresolvedRequests = 0
+  private readonly latestByWorkspace = new Map<string, { ticket: number; restoreOnly: boolean }>()
   constructor(
     private readonly host: RuntimeEmulatorCommandHost,
     private readonly requireBridge: () => EmulatorBridge,
     private readonly notify: (
       worktreeId: string,
       info: EmulatorSessionInfo,
-      focus?: boolean
+      focus?: boolean,
+      sidebar?: boolean
     ) => void
   ) {}
 
@@ -67,14 +80,15 @@ export class RuntimeEmulatorAttach {
     const ofBackend = (item: { backend?: EmulatorBackendKind }) =>
       !params.backend || item.backend === params.backend
     const choiceGeneration =
-      params.userInitiated && params.device ? ++this.choiceGeneration : undefined
+      params.userInitiated && params.device && !params.restoreOnly
+        ? ++this.choiceGeneration
+        : undefined
     const bridge = this.requireBridge()
-    const ticket = params.userInitiated ? Symbol() : undefined
-    if (ticket) {
-      this.pendingByWorkspace.set(params.worktree, ticket)
-    }
+    const ticket = ++this.requestNumber
+    let worktreeId: string | undefined
+    this.unresolvedRequests++
     const assertCurrent = () => {
-      if (ticket && this.pendingByWorkspace.get(params.worktree) !== ticket) {
+      if (worktreeId && this.latestByWorkspace.get(worktreeId)?.ticket !== ticket) {
         throw new EmulatorError(
           'emulator_attach_superseded',
           'A newer device selection replaced this connection.'
@@ -82,29 +96,88 @@ export class RuntimeEmulatorAttach {
       }
     }
     let selectedDevice: ListedDevice | undefined
-    const remember = () => {
-      if (
-        choiceGeneration === undefined ||
-        choiceGeneration !== this.choiceGeneration ||
-        !selectedDevice
-      ) {
+    const remember = (info: EmulatorSessionInfo) => {
+      if (params.restoreOnly || !this.host.updateEmulatorSettings) {
         return
       }
       try {
-        const recent = this.host.getSettings().mobileEmulatorRecentDevices ?? []
-        this.host.updateEmulatorSettings?.({
-          mobileEmulatorRecentDevices: rememberEmulatorDevice(selectedDevice, recent)
-        })
+        const current = this.host.getSettings()
+        const updates: Pick<
+          typeof current,
+          'mobileEmulatorRecentDevices' | 'mobileEmulatorWorkspaceAvds'
+        > = {}
+        if (selectedDevice && choiceGeneration === this.choiceGeneration) {
+          updates.mobileEmulatorRecentDevices = rememberEmulatorDevice(
+            selectedDevice,
+            current.mobileEmulatorRecentDevices ?? []
+          )
+        }
+        const saved = rememberWorkspaceAvd(
+          current.mobileEmulatorWorkspaceAvds ?? [],
+          worktreeId,
+          info
+        )
+        if (saved) {
+          updates.mobileEmulatorWorkspaceAvds = saved
+        }
+        if (Object.keys(updates).length) {
+          this.host.updateEmulatorSettings(updates)
+        }
       } catch (error) {
         console.warn('[emulator] Could not save the last-used device', error)
       }
     }
     try {
-      const worktreeId = params.worktree
+      worktreeId = params.worktree
         ? await this.host.resolveEmulatorWorkspaceId(params.worktree)
         : undefined
+      if (params.restoreOnly) {
+        if (
+          !worktreeId ||
+          params.backend !== 'android' ||
+          !params.device ||
+          !isAndroidInstanceId(params.device)
+        ) {
+          return { attached: false }
+        }
+        const current = bridge.getActiveForWorktree(worktreeId)
+        if (
+          this.latestByWorkspace.has(worktreeId) ||
+          (current && current.instanceId !== params.device)
+        ) {
+          return { attached: false }
+        }
+      }
+      if (worktreeId) {
+        const previous = this.latestByWorkspace.get(worktreeId)
+        if (!previous || previous.restoreOnly || previous.ticket < ticket) {
+          this.latestByWorkspace.set(worktreeId, { ticket, restoreOnly: !!params.restoreOnly })
+        }
+      }
       assertCurrent()
       let device = params.device
+      if (params.restart) {
+        if (
+          !device ||
+          !isAndroidInstanceId(device) ||
+          params.backend !== 'android' ||
+          params.restoreOnly
+        ) {
+          throw new EmulatorError(
+            'emulator_unsupported',
+            'Restart requires a running Android virtual device instance ID.'
+          )
+        }
+        const active = bridge.getActiveForWorktree(worktreeId)
+        const maySelect = !active || active.instanceId === device
+        device = await bridge.restartAndroidInstance(device)
+        if (
+          !maySelect ||
+          (worktreeId && this.latestByWorkspace.get(worktreeId)?.ticket !== ticket)
+        ) {
+          return { attached: false }
+        }
+      }
       if (!device && worktreeId) {
         // Another backend's session is someone else's (an agent's attach, say), streaming or not;
         // never switch it away.
@@ -115,7 +188,8 @@ export class RuntimeEmulatorAttach {
         const active = await bridge.getReusableActiveForWorktree(worktreeId)
         assertCurrent()
         if (active) {
-          this.notify(worktreeId, active, params.focus)
+          remember(active)
+          this.notify(worktreeId, active, params.focus, params.sidebar)
           return { attached: true, info: active }
         }
       }
@@ -136,7 +210,7 @@ export class RuntimeEmulatorAttach {
         assertCurrent()
         if (!device) {
           const current = worktreeId
-            ? bridge.getActiveForWorktree(worktreeId)?.deviceUdid
+            ? activeSelector(bridge.getActiveForWorktree(worktreeId))
             : undefined
           const selection = resolveEmulatorOpeningPreference(settings, devices, current)
           if ('selectionRequired' in selection) {
@@ -154,16 +228,26 @@ export class RuntimeEmulatorAttach {
           device = selection.device
         }
         const chosen = device
-        selectedDevice = devices.find((item) => namesDevice(item, chosen))
+        const matches = devices.filter((item) => namesDevice(item, chosen))
+        if (matches.length > 1) {
+          throw new EmulatorError(
+            'emulator_device_not_found',
+            'Multiple devices match. Select an instance ID or serial from orca emulator devices --json.'
+          )
+        }
+        selectedDevice = matches[0]
         if (!selectedDevice || selectedDevice.isAvailable === false) {
           return { attached: false, selectionRequired: selectedDevice ? 'unavailable' : 'missing' }
         }
+        device = selectedDevice.instanceId ?? device
       } else {
         const listAllDevices = async () => (await listAll()).filter(ofBackend)
         device ??= await resolveDefaultAttachDevice(
           { listAllDevices },
           {
-            current: worktreeId ? bridge.getActiveForWorktree(worktreeId)?.deviceUdid : undefined,
+            current: worktreeId
+              ? activeSelector(bridge.getActiveForWorktree(worktreeId))
+              : undefined,
             // The configured device skips the device list, so a backend-limited attach ignores it.
             configured:
               !params.backend && getEmulatorOpeningMode(settings) === 'specific'
@@ -182,8 +266,8 @@ export class RuntimeEmulatorAttach {
         const reusable = await bridge.getReusableActiveForWorktree(worktreeId, device)
         assertCurrent()
         if (reusable) {
-          remember()
-          this.notify(worktreeId, reusable, params.focus)
+          remember(reusable)
+          this.notify(worktreeId, reusable, params.focus, params.sidebar)
           return { attached: true, info: reusable }
         }
         // An agent may have attached another backend since the check above; never switch it away.
@@ -214,18 +298,18 @@ export class RuntimeEmulatorAttach {
         throw error
       }
       if (worktreeId) {
-        bridge.registerActiveEmulator(worktreeId, info, { managed: true })
+        await bridge.registerActiveEmulator(worktreeId, info, { managed: true })
       }
       await lease.release()
       assertCurrent()
-      remember()
+      remember(info)
       if (worktreeId) {
-        this.notify(worktreeId, info, params.focus)
+        this.notify(worktreeId, info, params.focus, params.sidebar)
       }
       return { attached: true, info }
     } finally {
-      if (ticket && this.pendingByWorkspace.get(params.worktree) === ticket) {
-        this.pendingByWorkspace.delete(params.worktree)
+      if (--this.unresolvedRequests === 0) {
+        this.latestByWorkspace.clear()
       }
     }
   }

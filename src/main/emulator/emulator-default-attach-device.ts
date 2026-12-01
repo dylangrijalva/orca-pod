@@ -11,7 +11,10 @@ export function findBootedWorkspaceDevice(
   current?: string
 ): EmulatorDevice | undefined {
   return devices.find(
-    (device) => device.id === current && device.isAvailable && device.state === 'booted'
+    (device) =>
+      (device.id === current || (current !== undefined && device.instanceId === current)) &&
+      device.isAvailable &&
+      device.state === 'booted'
   )
 }
 
@@ -28,7 +31,7 @@ export async function resolveDefaultAttachDevice(
   const booted = available.filter((device) => device.state === 'booted')
   const currentDevice = findBootedWorkspaceDevice(all, current)
   if (currentDevice) {
-    return currentDevice.id
+    return currentDevice.instanceId ?? currentDevice.id
   }
   if (configured) {
     return configured
@@ -38,5 +41,5 @@ export async function resolveDefaultAttachDevice(
   if (!device) {
     throw new EmulatorError('emulator_device_not_found', emulatorFailureText('noDeviceSpecified'))
   }
-  return device.id
+  return device.instanceId ?? device.id
 }

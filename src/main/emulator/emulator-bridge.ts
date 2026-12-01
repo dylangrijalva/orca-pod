@@ -1,5 +1,7 @@
+import * as sessionTeardown from './emulator-session-teardown'
 import { platform } from 'node:os'
 import { EmulatorError } from './emulator-errors'
+import { isAndroidInstanceId } from './android/android-instance-identity'
 import type { EmulatorActiveSession, EmulatorSessionInfo } from './emulator-types'
 import type { SimulatorDevice } from './simctl-simulator-devices'
 import type { EmulatorBridgeOptions } from './emulator-bridge-types'
@@ -60,12 +62,17 @@ export class EmulatorBridge {
     return this.iosBackend.checkServeSimAvailable()
   }
 
-  registerActiveEmulator(
+  async registerActiveEmulator(
     worktreeId: string,
     info: EmulatorSessionInfo,
     options: { managed?: boolean; backend?: EmulatorBackendKind } = {}
-  ): void {
-    this.sessionRegistry.registerActive(worktreeId, info, options)
+  ): Promise<void> {
+    const previous = this.sessionRegistry.registerActive(worktreeId, info, options)
+    if (previous) {
+      await this.startLeases.cleanupWhenIdle(this.androidBackend, previous, (candidate) =>
+        this.sessionRegistry.hasActiveWorktreeForSession(candidate.deviceUdid)
+      )
+    }
   }
 
   unregisterActiveEmulator(worktreeId: string): void {
@@ -78,8 +85,12 @@ export class EmulatorBridge {
 
   // Keep slow-booting Android devices alive across switches for fast reattachment.
   async stopActiveForSwitch(worktreeId: string): Promise<string | null> {
-    const keepAlive = this.backendForActiveWorktree(worktreeId)?.kind === 'android'
-    return this.stopActiveForWorktreeInternal(worktreeId, { shutdownDevice: !keepAlive })
+    const active = this.getActiveForWorktree(worktreeId)
+    if (active?.backend === 'android') {
+      // Commit the switch only once the new stream is usable.
+      return active.deviceUdid
+    }
+    return this.stopActiveForWorktreeInternal(worktreeId, { shutdownDevice: true })
   }
 
   async getReusableActiveForWorktree(
@@ -155,7 +166,9 @@ export class EmulatorBridge {
   }
 
   async shutdownActiveManagedForWorktree(worktreeId: string): Promise<string | null> {
-    return this.stopActiveManagedForWorktree(worktreeId, { shutdownDevice: true })
+    return this.stopActiveManagedForWorktree(worktreeId, {
+      shutdownDevice: this.backendForActiveWorktree(worktreeId)?.kind !== 'android'
+    })
   }
 
   async tap(x: number, y: number, opts?: EmulatorTargetOpts): Promise<void> {
@@ -167,7 +180,11 @@ export class EmulatorBridge {
     if (points.length === 0) {
       return
     }
-    const { backend, udid } = await this.resolveTargetUdid(opts)
+    const { backend, device } = await this.resolveTarget(opts)
+    if (backend.kind === 'android') {
+      return backend.gesture(device, points, null)
+    }
+    const udid = await backend.resolveDeviceId(device)
     await backend.gesture(udid, points, this.sessionRegistry.getSession(udid)?.wsUrl ?? null)
   }
 
@@ -247,24 +264,25 @@ export class EmulatorBridge {
   }
 
   async kill(device?: string, worktreeId?: string): Promise<string> {
-    const { backend, udid } = await this.resolveTargetUdid({ device, worktreeId })
-    await backend.stopHelperForDevice(udid, {
-      helperPid: this.sessionRegistry.getSession(udid)?.pid,
-      includeOrphaned: true
-    })
-    this.sessionRegistry.clearSessionAndWorktrees(udid)
-    return udid
+    return sessionTeardown.stopEmulatorHelper(
+      await this.resolveTarget({ device, worktreeId }),
+      this.sessionRegistry
+    )
   }
 
   async shutdown(device?: string, worktreeId?: string): Promise<string> {
-    const { backend, udid } = await this.resolveTargetUdid({ device, worktreeId })
-    await backend.stopHelperForDevice(udid, {
-      helperPid: this.sessionRegistry.getSession(udid)?.pid,
-      includeOrphaned: true
-    })
-    await backend.shutdownDevice(udid)
-    this.sessionRegistry.clearSessionAndWorktrees(udid)
-    return udid
+    return sessionTeardown.shutdownEmulator(
+      await this.resolveTarget({ device, worktreeId }),
+      this.sessionRegistry
+    )
+  }
+
+  restartAndroidInstance(instanceId: string): Promise<string> {
+    return sessionTeardown.restartAndroidInstance(
+      this.androidBackend,
+      instanceId,
+      this.sessionRegistry
+    )
   }
 
   hasLiveManagedSessions(): Promise<boolean> {
@@ -273,20 +291,7 @@ export class EmulatorBridge {
 
   async destroyAllSessions(): Promise<void> {
     this.tearingDown = true
-    await Promise.allSettled(
-      this.sessionRegistry.listSessions().map(async (session) => {
-        const backend = this.backendForKind(session.backend)
-        if (!session.managed) {
-          await backend?.restoreHardwareKeyboardLayout?.(session.deviceUdid)
-          return
-        }
-        await backend
-          ?.stopHelperForDevice(session.deviceUdid, { helperPid: session.pid })
-          .catch(() => {})
-        await backend?.shutdownDevice(session.deviceUdid).catch(() => {})
-      })
-    )
-    this.sessionRegistry.clear()
+    await sessionTeardown.closeEmulatorSessions(this.sessionRegistry, this.backends)
   }
 
   private async resolveTarget(
@@ -300,20 +305,13 @@ export class EmulatorBridge {
       const active = this.getActiveForWorktree(opts.worktreeId)
       const backend = this.backendForActiveWorktree(opts.worktreeId)
       if (active && backend) {
-        return { backend, device: active.deviceUdid }
+        return { backend, device: active.instanceId ?? active.deviceUdid }
       }
     }
     throw new EmulatorError(
       'emulator_no_active',
       'No active emulator for this worktree — use orca emulator attach or open the pane'
     )
-  }
-
-  private async resolveTargetUdid(
-    opts?: EmulatorTargetOpts
-  ): Promise<{ backend: EmulatorBackend; udid: string }> {
-    const { backend, device } = await this.resolveTarget(opts)
-    return { backend, udid: await backend.resolveDeviceId(device) }
   }
 
   private backendForKind(kind: EmulatorBackendKind): EmulatorBackend | null {
@@ -327,6 +325,9 @@ export class EmulatorBridge {
   }
 
   private async backendForDevice(device: string): Promise<EmulatorBackend> {
+    if (isAndroidInstanceId(device)) {
+      return this.androidBackend
+    }
     const registered = this.sessionRegistry.getSession(device)
     for (const backend of this.backends) {
       if (registered ? backend.kind === registered.backend : await backend.ownsDevice(device)) {

@@ -1,11 +1,19 @@
+export type EmulatorAutoAttach = {
+  worktreeId: string
+  sidebar?: boolean
+  info: {
+    deviceUdid: string
+    instanceId?: string
+    avdName?: string
+    streamUrl: string
+    wsUrl: string
+    axUrl?: string
+  }
+}
+
 export type EmulatorApi = {
   onPaneFocus: (callback: (data: { worktreeId: string }) => void) => () => void
-  onAutoAttach: (
-    callback: (data: {
-      worktreeId: string
-      info: { deviceUdid: string; streamUrl: string; wsUrl: string; axUrl?: string }
-    }) => void
-  ) => () => void
+  onAutoAttach: (callback: (data: EmulatorAutoAttach) => void) => () => void
   startFrameStream: (args: { streamUrl: string; streamKey?: string }) => Promise<{
     streamId: string
   }>

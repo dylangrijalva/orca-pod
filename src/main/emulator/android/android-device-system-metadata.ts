@@ -9,7 +9,9 @@ export async function readAndroidDeviceSystemMetadata(
   device: EmulatorDevice,
   runner: AndroidCommandRunner,
   sdk: AndroidSdkPaths
-): Promise<Partial<Pick<EmulatorDevice, 'osVersion' | 'apiLevel' | 'state'>>> {
+): Promise<
+  Partial<Pick<EmulatorDevice, 'osVersion' | 'apiLevel' | 'state' | 'configuredMemoryMb'>>
+> {
   if (device.state === 'booted') {
     const result = await runner(sdk.adb, ['-s', device.id, 'shell', 'getprop'], { timeoutMs: 5000 })
     if (result.code !== 0) {
@@ -38,8 +40,7 @@ export async function readAndroidDeviceSystemMetadata(
   const config = await readFile(join(avdPath, 'config.ini'), 'utf8').catch(() => '')
   const image = config.match(/^image\.sysdir\.1\s*=\s*(.+)$/m)?.[1]?.trim()
   const apiLevel = image?.match(/(?:^|[/\\])android-([^/\\]+)[/\\]/)?.[1]
-  if (!image) {
-    return {}
-  }
-  return { apiLevel }
+  const memory = Number(config.match(/^hw\.ramSize[ \t]*=[ \t]*(\d+)[ \t]*\r?$/m)?.[1])
+  const configuredMemoryMb = Number.isSafeInteger(memory) && memory > 0 ? memory : undefined
+  return { apiLevel, configuredMemoryMb }
 }
