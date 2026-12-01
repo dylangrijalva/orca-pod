@@ -346,22 +346,44 @@ See [Computer use](/docs/cli/computer-use) for the full workflow and permission 
 
 ## Mobile emulator
 
-The mobile emulator commands control iOS Simulator devices through Orca's worktree-scoped bridge. Use them instead of raw `serve-sim` or `simctl` when an agent is operating from inside Orca, so lifecycle and active-device state stay attached to the current worktree.
+Orca tracks one active emulator per workspace. `emulator devices` lists host inventory, including stopped Android Virtual Devices (AVDs), running Android devices and iOS simulators. `emulator list` lists workspace attachments.
 
 ```bash
+orca emulator devices --json
+orca emulator attach "<avd-name-or-simulator-udid>" --worktree active --json
 orca emulator list --worktree active --json
-orca emulator attach "<device-name-or-udid>" --worktree active --json
 orca emulator tap 0.5 0.7 --worktree active --json
 orca emulator type "hello" --worktree active --json
 orca emulator gesture '[{"type":"begin","x":0.5,"y":0.8},{"type":"move","x":0.5,"y":0.4},{"type":"end","x":0.5,"y":0.2}]' --worktree active --json
 orca emulator button home --worktree active --json
 orca emulator rotate landscape_left --worktree active --json
-orca emulator exec --command "tap 0.5 0.7" --worktree active --json
-orca emulator kill --worktree active --json
-orca emulator shutdown --worktree active --json
 ```
 
-Coordinates are normalized from `0` to `1`. Prefer `tap` for single taps, and use `gesture` for drags or multi-step touch input. Pass `--device <udid-or-name>` or `--emulator <id>` when a script must target a specific simulator instead of the worktree's active emulator.
+Coordinates range from `0` to `1`, with the origin at the top left. Use `tap` for a single tap and `gesture` for a drag. An explicit `--device` or `--emulator` selector overrides workspace selection. For iOS pass the simulator UDID. For Android automation pass the running device's `instanceId` so a later VM reusing its ADB serial cannot receive stale commands.
+
+### Parallel Android workspaces
+
+Install the Android Emulator and Platform-Tools in Android Studio's SDK Manager. Use Device Manager to create two AVDs with different names. If discovery fails, set the SDK location in Orca's Mobile emulator settings. On the desktop, open a local workspace and click the phone icon in the title bar. Select an available AVD to launch it headlessly, or select a running device to display it. Use **Device actions** for screenshots, restart and shut down.
+
+For an agent workflow, get both exact worktree IDs from `orca worktree list --json` and substitute the names of your installed AVDs.
+
+```bash
+orca emulator attach "<first-avd>" --worktree "id:<first-worktree-id>" --json
+orca emulator attach "<second-avd>" --worktree "id:<second-worktree-id>" --json
+```
+
+Copy the respective `result.info.instanceId` values from the attach results. The following commands target those exact VM lifetimes even if the user selects a different device in Orca.
+
+```bash
+orca emulator install ./first-app.apk --reinstall --device "<first-instance-id>" --json
+orca emulator install ./second-app.apk --reinstall --device "<second-instance-id>" --json
+orca emulator launch com.example.first --device "<first-instance-id>" --json
+orca emulator logcat --lines 100 --device "<second-instance-id>" --json
+```
+
+A collapsed sidebar leaves both VMs running. `orca emulator kill --device "<instance-id>"` closes the device's display helper. `orca emulator shutdown --device "<instance-id>"` powers off that VM. A restart or ADB reconnection can invalidate an instance ID. Refresh inventory and identify the new running instance before sending more input.
+
+For SDK paths, USB authorization, input limits and recovery steps, run `orca skills get orca-emulator-android`.
 
 ## Linear
 
