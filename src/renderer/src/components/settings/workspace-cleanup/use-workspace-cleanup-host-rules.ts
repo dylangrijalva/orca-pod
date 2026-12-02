@@ -5,7 +5,6 @@ import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import type { GlobalSettings } from '../../../../../shared/settings/global-settings-types'
 import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import {
-  getDefaultWorkspaceCleanupRules,
   normalizeWorkspaceCleanupRules,
   type WorkspaceCleanupRules,
   type WorkspaceCleanupRulesInput
@@ -113,7 +112,7 @@ export function useWorkspaceCleanupHostRules(
 
   if (!environmentId) {
     const localRules = localSettings
-      ? (localSettings.workspaceCleanupPolicy ?? getDefaultWorkspaceCleanupRules())
+      ? normalizeWorkspaceCleanupRules(localSettings.workspaceCleanupPolicy)
       : null
     return {
       hostRules: localRules

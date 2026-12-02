@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Repo } from '../../../../../../shared/repository/repo-types'
 import { getRepoExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
 import {
+  normalizeRepoWorkspaceCleanupPolicy,
   withEveryRuleOff,
   type RepoWorkspaceCleanupPolicy
 } from '../../../../../../shared/workspace-cleanup/workspace-cleanup-policy'
@@ -59,7 +60,11 @@ export function RepositoryWorkspaceCleanupSection({
   }
   const globalRules = hostRules.rules
   const supportsBotWorkspaces = hostRules.supportsBotWorkspaces
-  const policy = repo.workspaceCleanupPolicy
+  const policy = normalizeRepoWorkspaceCleanupPolicy(
+    repo.workspaceCleanupPolicy,
+    undefined,
+    globalRules
+  )
   const choice: PolicyChoice = policy?.mode ?? 'global'
   const globalSummary = formatWorkspaceCleanupRuleSummary(globalRules, t)
 
