@@ -7,6 +7,7 @@ import { resolvePreviewWorkspace, resolvePreviewTarget } from './compose-preview
 import { isAbsolute } from 'node:path'
 import * as z from 'zod'
 import { lazyZodSchema } from '../../shared/schema/lazy-zod-schema'
+import { isComposePreviewSourcePath } from '../../shared/compose-preview'
 import type { ComposePreviewInventory, ComposePreviewResult } from '../../shared/compose-preview'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -116,9 +117,7 @@ export function registerComposePreviewHandlers(
         signal,
         undefined,
         undefined,
-        (path) =>
-          /(?:^|\/)src\/[^/]+\/(?:java|kotlin)\/.*\.kt$/.test(path) &&
-          !/(?:^|\/)(?:build|generated|node_modules)\//.test(path),
+        isComposePreviewSourcePath,
         { includeIgnored: false, followSymlinks: false }
       )
       return listComposePreviewFiles(root, paths, signal)

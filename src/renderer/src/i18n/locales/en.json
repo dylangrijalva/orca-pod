@@ -31981,8 +31981,8 @@
     }
   },
   "composePreview": {
-    "sidebarTab": "Previews",
-    "sidebarViews": "Workspace sidebar views",
+    "sidebarTab": "Compose previews",
+    "sidebarToggle": "Toggle Compose previews panel",
     "finding": "Finding previews…",
     "skippedFiles": "Could not inspect {{total}} source files.",
     "emptyInventory": "No Compose previews found in this workspace.",

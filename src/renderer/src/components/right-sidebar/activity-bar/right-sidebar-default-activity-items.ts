@@ -3,6 +3,7 @@ import {
   Files,
   GitBranch,
   House,
+  PanelsTopLeft,
   ListChecks,
   MessagesSquare,
   Plug,
@@ -20,6 +21,7 @@ export function getDefaultRightSidebarActivityItems({
   checksShortcut,
   portsShortcut,
   showEmulators = false,
+  showComposePreviews = false,
   isBot = false,
   showsHomeTab = isBot,
   needsYou = 0,
@@ -31,6 +33,7 @@ export function getDefaultRightSidebarActivityItems({
   checksShortcut: string
   portsShortcut: string
   showEmulators?: boolean
+  showComposePreviews?: boolean
   isBot?: boolean
   showsHomeTab?: boolean
   needsYou?: number
@@ -129,6 +132,16 @@ export function getDefaultRightSidebarActivityItems({
             id: 'emulators' as const,
             icon: Smartphone,
             title: t('emulator.sidebar.title', 'Emulators'),
+            shortcut: ''
+          }
+        ]
+      : []),
+    ...(showComposePreviews
+      ? [
+          {
+            id: 'compose-previews' as const,
+            icon: PanelsTopLeft,
+            title: t('composePreview.sidebarTab', 'Compose previews'),
             shortcut: ''
           }
         ]

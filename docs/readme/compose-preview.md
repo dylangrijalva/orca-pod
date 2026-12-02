@@ -10,6 +10,7 @@ Install Google's Android CLI separately. This adapter checks for version `1.1.16
 
 ## Use the editor
 
+- Open **Compose previews** in the right sidebar, or use **Toggle Compose previews panel** beside the emulator button. The panel groups preview declarations by source file in the active local workspace. Select a declaration to open its source.
 - **Code** opens the normal source editor. **Split** places the gallery beside it with a draggable divider. **Design** gives the gallery the editor area. The file's mode is remembered.
 - Choose the module’s build variant in the gallery. The module is inferred from the active file. Each card comes from a compiled declaration in that file. A group filter is available when the backend can associate names or groups with individual images.
 - Use **Go to declaration** to reveal the function. Select an image to inspect it at a larger size. The gallery offers grid, list, zoom and fit controls. Use **Copy PNG** or **Save PNG** for the original PNG.

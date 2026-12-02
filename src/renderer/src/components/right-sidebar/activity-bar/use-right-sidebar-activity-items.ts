@@ -1,4 +1,7 @@
-import { selectLocalEmulatorWorkspace } from '@/lib/simulator/launch/local-emulator-workspace'
+import {
+  selectLocalEmulatorWorkspace,
+  selectComposePreviewWorkspace
+} from '@/lib/workspace/ownership/local-android-panel-workspace'
 import { useMemo } from 'react'
 import { useAppStore } from '@/store'
 import { useRepoById } from '@/store/repos/use-repository-catalog'
@@ -52,6 +55,7 @@ export function useRightSidebarActivityItems({
   const t = useTranslate()
   const languageRevision = useUiLanguageRevision()
   const showEmulators = Boolean(useAppStore(selectLocalEmulatorWorkspace))
+  const showComposePreviews = Boolean(useAppStore(selectComposePreviewWorkspace))
   const explorerShortcut = useShortcutLabel('sidebar.explorer.toggle')
   const sourceControlShortcut = useShortcutLabel('sidebar.sourceControl.toggle')
   const checksShortcut = useShortcutLabel('sidebar.checks.toggle')
@@ -115,6 +119,7 @@ export function useRightSidebarActivityItems({
       checksShortcut,
       portsShortcut,
       showEmulators,
+      showComposePreviews,
       isBot,
       showsHomeTab,
       needsYou,
@@ -137,6 +142,7 @@ export function useRightSidebarActivityItems({
   }, [
     checksShortcut,
     showEmulators,
+    showComposePreviews,
     explorerShortcut,
     pluginPanelErrors,
     visiblePluginPanels,

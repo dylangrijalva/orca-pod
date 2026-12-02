@@ -74,9 +74,10 @@ test('renders the saved Android fixture in Split and Design, then hides previews
         { relativePath, filePath: join(testRepoPath, relativePath) }
       )
     }
-    const previewTab = orcaPage.getByRole('tab', { name: 'Previews', exact: true })
-    await previewTab.click()
-    const fileList = orcaPage.getByRole('tabpanel', { name: 'Previews' })
+    await orcaPage.evaluate(() => window.__store!.getState().setRightSidebarOpen(false))
+    const toggle = orcaPage.getByRole('button', { name: 'Toggle Compose previews panel' })
+    await toggle.click()
+    const fileList = orcaPage.locator('[data-right-sidebar-panel]')
     const forecastGroup = fileList
       .locator('details')
       .filter({ has: orcaPage.locator('summary', { hasText: 'Forecast.kt' }) })
@@ -88,8 +89,21 @@ test('renders the saved Android fixture in Split and Design, then hides previews
         .getByRole('button', { name: 'Broken' })
     ).toBeVisible()
     await expect(fileList.getByText('Ordinary.kt', { exact: false })).toHaveCount(0)
+    await toggle.click()
+    await expect(forecastGroup).toHaveCount(0)
+    // Keep the real file listing and inspection IPC, as on a desktop host from before inventory support.
+    await electronApp.evaluate(({ ipcMain }) => ipcMain.removeHandler('composePreview:list'))
+    await orcaPage.evaluate(() => {
+      const state = window.__store!.getState()
+      state.setActivityBarPosition('side')
+      state.setRightSidebarTab('explorer')
+      state.setRightSidebarOpen(true)
+    })
+    await orcaPage.getByRole('button', { name: 'Compose previews', exact: true }).click()
+    await expect(forecastGroup.getByRole('button', { name: 'Tide', exact: true })).toBeVisible()
+    await expect(fileList.getByRole('alert')).toHaveCount(0)
     await forecastGroup.getByRole('button', { name: 'Harbor', exact: true }).click()
-    await orcaPage.getByRole('tab', { name: 'Workspaces', exact: true }).click()
+    await toggle.click()
     const modes = orcaPage.getByLabel('Compose preview mode')
     await expect(modes).toBeVisible({ timeout: 30_000 })
     await modes.getByText('Split', { exact: true }).click()

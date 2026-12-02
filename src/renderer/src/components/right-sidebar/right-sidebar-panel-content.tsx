@@ -5,6 +5,7 @@ import { BotChatsSkeleton } from '../bots/BotChatsSkeleton'
 import type { ActiveRightSidebarTab } from '../../../../shared/ui-chrome/ui-chrome-types'
 import { isPluginPanelTabKey } from '../../../../shared/plugins/frames/plugin-tab-key'
 
+const ComposePreviewPanel = lazy(() => import('./compose-previews/ComposePreviewPanel'))
 const EmulatorPane = lazy(() => import('../emulator-pane/EmulatorPane'))
 const FileExplorer = lazy(() => import('./file-explorer/panel/FileExplorer'))
 const FolderWorkspaceSourceControl = lazy(
@@ -54,6 +55,7 @@ export function RightSidebarPanelContent({
         {effectiveTab === 'emulators' && worktreeId && (
           <EmulatorPane key={worktreeId} worktreeId={worktreeId} androidSidebar />
         )}
+        {effectiveTab === 'compose-previews' && rightSidebarOpen && <ComposePreviewPanel />}
         {effectiveTab === 'explorer' && <FileExplorer />}
         {effectiveTab === 'source-control' &&
           (isFolderWorkspace ? (

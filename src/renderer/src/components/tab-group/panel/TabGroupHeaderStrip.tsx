@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { EmulatorSidebarToggle } from '@/app-shell/chrome/EmulatorSidebarToggle'
+import { AndroidSidebarToggles } from '@/app-shell/chrome/AndroidSidebarToggles'
 import { useAppStore } from '../../../store/index'
 import TabBar from '../../tab-bar/TabBar'
 import { TabGroupStripActions } from './TabGroupStripActions'
@@ -217,7 +217,7 @@ export function TabGroupHeaderStrip({
             onCloseGroup={commands.closeGroup}
           />
         </div>
-        {reserveClosedExplorerToggleSpace && <EmulatorSidebarToggle worktreeId={worktreeId} />}
+        {reserveClosedExplorerToggleSpace && <AndroidSidebarToggles worktreeId={worktreeId} />}
         {/* Why: this no-drag spacer keeps right-sidebar controls clickable. */}
         {reserveRightTitlebarSpace ? (
           <div

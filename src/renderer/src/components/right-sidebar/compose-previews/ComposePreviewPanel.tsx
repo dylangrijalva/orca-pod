@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
-import type { ComposePreviewInventory } from '../../../../shared/compose-preview'
-import { resolveRuntimePath } from '../../../../shared/file-access/cross-platform-path'
-import { createNonSecureContextUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
+import type { ComposePreviewInventory } from '../../../../../shared/compose-preview'
+import { resolveRuntimePath } from '../../../../../shared/file-access/cross-platform-path'
+import { loadComposePreviewInventory } from './load-compose-preview-inventory'
 import { useTranslate } from '@/i18n/use-translate'
 import { useAppStore } from '@/store/index'
 import { useActiveWorktree } from '@/store/workspaces/selection/use-selected-worktree'
 import { Button } from '@/components/ui/button'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
-import { affectsComposePreview } from '../editor/compose-preview/compose-preview-inputs'
+import { affectsComposePreview } from '../../editor/compose-preview/compose-preview-inputs'
 
 function PreviewFiles({ worktreeId, root }: { worktreeId: string; root: string }) {
   const t = useTranslate()
@@ -31,29 +31,25 @@ function PreviewFiles({ worktreeId, root }: { worktreeId: string; root: string }
   }, [root])
   useEffect(() => {
     const api = window.api.composePreview!
-    const requestId = createNonSecureContextUuid()
-    let current = true
+    const controller = new AbortController()
     setPending(true)
     setError('')
-    void api.list({ worktreeId, requestId }).then(
+    void loadComposePreviewInventory(api, worktreeId, root, controller.signal).then(
       (result) => {
-        if (current) {
+        if (!controller.signal.aborted) {
           setInventory(result)
           setPending(false)
         }
       },
       (reason: unknown) => {
-        if (current) {
+        if (!controller.signal.aborted) {
           setError(reason instanceof Error ? reason.message : String(reason))
           setPending(false)
         }
       }
     )
-    return () => {
-      current = false
-      void api.cancel({ requestId }).catch(() => undefined)
-    }
-  }, [worktreeId, revision])
+    return () => controller.abort()
+  }, [worktreeId, root, revision])
 
   function open(relativePath: string, line: number): void {
     const filePath = resolveRuntimePath(root, relativePath)
@@ -73,7 +69,7 @@ function PreviewFiles({ worktreeId, root }: { worktreeId: string; root: string }
   }
 
   return (
-    <div className="space-y-2 px-2 py-1 text-xs">
+    <div className="min-h-0 flex-1 space-y-2 overflow-y-auto scrollbar-sleek px-2 py-1 text-xs">
       <div className="flex items-center justify-between gap-2">
         <span role="status" className="flex items-center gap-1 text-muted-foreground">
           {pending && (
@@ -121,7 +117,7 @@ function PreviewFiles({ worktreeId, root }: { worktreeId: string; root: string }
                 <Button
                   variant="ghost-inset"
                   size="xs"
-                  className="w-full justify-start "
+                  className="w-full justify-start"
                   onClick={() => open(relativePath, line)}
                 >
                   <span className="truncate">{name}</span>
@@ -135,7 +131,7 @@ function PreviewFiles({ worktreeId, root }: { worktreeId: string; root: string }
   )
 }
 
-export default function ComposePreviewSidebar() {
+export default function ComposePreviewPanel() {
   const t = useTranslate()
   const workspace = useActiveWorktree()
   const host = useAppStore((state) => state.activeWorkspaceExecutionHostId)

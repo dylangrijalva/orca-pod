@@ -45,3 +45,10 @@ export type ComposePreviewApi = {
   chooseExecutable(): Promise<void>
   resetExecutable(): Promise<void>
 }
+
+export function isComposePreviewSourcePath(path: string): boolean {
+  return (
+    /(?:^|\/)src\/[^/]+\/(?:java|kotlin)\/.*\.kt$/.test(path) &&
+    !/(?:^|\/)(?:build|generated|node_modules)\//.test(path)
+  )
+}

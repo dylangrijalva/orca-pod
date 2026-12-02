@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type {
   ComposePreviewApi,
   ComposePreviewSource,
   ComposePreviewTarget
 } from '../../../../../shared/compose-preview'
+import { inspectComposeSource } from './inspect-compose-source'
 import { affectsComposePreview } from './compose-preview-inputs'
 
 export function useComposeSource(
@@ -13,7 +14,6 @@ export function useComposeSource(
   dirty: boolean,
   trustRevision: number
 ) {
-  const inspecting = useRef<Promise<void> | null>(null)
   const [inputRevision, setInputRevision] = useState(0)
   const [inspection, setInspection] = useState<{
     source: ComposePreviewSource
@@ -50,9 +50,9 @@ export function useComposeSource(
       setInspection(null)
       return
     }
-    let current = true
+    const controller = new AbortController()
     const publish = (target: ComposePreviewTarget | null, error?: string): void => {
-      if (current) {
+      if (!controller.signal.aborted) {
         setInspection((previous) => ({
           source,
           buffer,
@@ -68,25 +68,23 @@ export function useComposeSource(
     }
     const timer = setTimeout(() => {
       async function inspect(): Promise<void> {
-        if (!current || !api) {
+        if (controller.signal.aborted || !api) {
           return
         }
         try {
-          publish(buffer.includes('@') ? await api.inspect({ ...source, buffer }) : null)
+          publish(
+            buffer.includes('@')
+              ? await inspectComposeSource(api, { ...source, buffer }, controller.signal)
+              : null
+          )
         } catch (err) {
           publish(null, err instanceof Error ? err.message : String(err))
         }
       }
-      const task = (inspecting.current ?? Promise.resolve()).then(inspect)
-      inspecting.current = task
-      void task.finally(() => {
-        if (inspecting.current === task) {
-          inspecting.current = null
-        }
-      })
+      void inspect()
     }, 90)
     return () => {
-      current = false
+      controller.abort()
       clearTimeout(timer)
     }
   }, [api, buffer, candidate, dirty, inputRevision, source, trustRevision])
