@@ -15,6 +15,7 @@ import {
   hasLegacyMatchTerminalSidebar,
   syncLegacyMatchTerminalSidebar
 } from '../../../../shared/plugins/appearance/plugin-theme-settings'
+import { COMPOSE_PREVIEW_TRUSTED_PROJECT_LIMIT } from '../../../../shared/compose-preview'
 import { normalizeTerminalDefaultShell } from '../../../../shared/shell/launch/terminal-default-shell'
 import { projectSourceControlAiToLegacyCommitMessageAi } from '../../../../shared/source-control/ai/settings/source-control-ai-legacy-projection'
 import { normalizeNativeChatShellEnvironmentVariables } from '../../../../shared/native-chat/settings/native-chat-shell-environment'
@@ -101,6 +102,13 @@ export function normalizeLoadedGlobalSettings(
     composePreviewAutoRefresh: parsed.settings?.composePreviewAutoRefresh !== false,
     androidCliPath:
       typeof parsed.settings?.androidCliPath === 'string' ? parsed.settings.androidCliPath : null,
+    composePreviewTrustedProjects:
+      parsed.settings?.composePreviewEnabled === true &&
+      Array.isArray(parsed.settings.composePreviewTrustedProjects)
+        ? parsed.settings.composePreviewTrustedProjects
+            .filter((key): key is string => typeof key === 'string')
+            .slice(-COMPOSE_PREVIEW_TRUSTED_PROJECT_LIMIT)
+        : [],
     defaultTuiAgent: normalizeDefaultTuiAgent(parsed.settings?.defaultTuiAgent),
     agentDefaultSurface: normalizeAgentDefaultSurface(parsed.settings?.agentDefaultSurface),
     nativeChatAppearance: normalizeNativeChatAppearanceSettings(

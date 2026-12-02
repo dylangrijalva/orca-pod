@@ -17,6 +17,8 @@ export function sanitizeRendererSettingsUpdate(
   void _legacyScrollbackBytes
   // Only the native executable picker may select a host command.
   delete sanitizedArgs.androidCliPath
+  // Only main's native confirmation may approve a project to run its Gradle build.
+  delete sanitizedArgs.composePreviewTrustedProjects
   for (const key of ['composePreviewEnabled', 'composePreviewAutoRefresh'] as const) {
     if (key in sanitizedArgs && typeof sanitizedArgs[key] !== 'boolean') {
       delete sanitizedArgs[key]

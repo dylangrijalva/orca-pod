@@ -9,22 +9,30 @@ type PreviewJob<T> = {
 // A cancelled CLI can take time to exit. Its successor must wait for teardown.
 export class PreviewRenderQueue<T> {
   private active?: PreviewJob<T>
-  private waiting?: PreviewJob<T>
+  private waiting: PreviewJob<T>[] = []
   private running?: Promise<void>
 
+  /** `supersede: false` runs every job in order; only cancel(id) or cancel() stops one. */
+  constructor(private readonly options: { supersede: boolean } = { supersede: true }) {}
+
   submit(id: string, run: PreviewJob<T>['run']): Promise<T> {
-    this.cancel()
+    if (this.options.supersede) {
+      this.cancel()
+    }
     return new Promise((resolve, reject) => {
-      this.waiting = { id, controller: new AbortController(), run, resolve, reject }
+      this.waiting.push({ id, controller: new AbortController(), run, resolve, reject })
       this.startNext()
     })
   }
 
   cancel(id?: string): void {
-    if (this.waiting && (!id || this.waiting.id === id)) {
-      this.waiting.reject(new Error('Compose preview cancelled.'))
-      this.waiting = undefined
-    }
+    this.waiting = this.waiting.filter((job) => {
+      if (id && job.id !== id) {
+        return true
+      }
+      job.reject(new Error('Compose preview cancelled.'))
+      return false
+    })
     if (this.active && (!id || this.active.id === id)) {
       this.active.controller.abort()
     }
@@ -36,11 +44,13 @@ export class PreviewRenderQueue<T> {
   }
 
   private startNext(): void {
-    const job = this.waiting
-    if (!job || this.active) {
+    if (this.active) {
       return
     }
-    this.waiting = undefined
+    const job = this.waiting.shift()
+    if (!job) {
+      return
+    }
     this.active = job
     const signal = job.controller.signal
     this.running = job

@@ -47,3 +47,33 @@ it('requires an explicit boolean opt-in across profile upgrades and preserves th
     await rm(testState.dir, { recursive: true, force: true })
   }
 })
+
+it('keeps main-owned project approvals across restarts until previews are disabled', async () => {
+  testState.dir = await mkdtemp(join(tmpdir(), 'orca-compose-trust-'))
+  try {
+    writeDataFile({
+      schemaVersion: 1,
+      repos: [],
+      worktreeMeta: {},
+      ui: {},
+      workspaceSession: {},
+      settings: { composePreviewEnabled: true }
+    })
+    const store = createStore()
+    await store.updateSettingsAndFlush({ composePreviewTrustedProjects: ['approved'] })
+    await store.updateSettingsAndFlush(
+      sanitizeRendererSettingsUpdate({ composePreviewTrustedProjects: ['injected'] })
+    )
+    await closeTestStores()
+    const restarted = createStore()
+    expect(restarted.getSettings().composePreviewTrustedProjects).toEqual(['approved'])
+    await restarted.updateSettingsAndFlush(
+      sanitizeRendererSettingsUpdate({ composePreviewEnabled: false })
+    )
+    await closeTestStores()
+    expect(createStore().getSettings().composePreviewTrustedProjects).toEqual([])
+  } finally {
+    await closeTestStores()
+    await rm(testState.dir, { recursive: true, force: true })
+  }
+})

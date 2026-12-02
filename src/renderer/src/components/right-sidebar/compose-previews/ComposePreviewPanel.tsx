@@ -3,18 +3,26 @@ import { ChevronDown } from 'lucide-react'
 import type { ComposePreviewInventory } from '../../../../../shared/compose-preview'
 import { resolveRuntimePath } from '../../../../../shared/file-access/cross-platform-path'
 import { loadComposePreviewInventory } from './load-compose-preview-inventory'
+import {
+  buildComposeInventoryKey,
+  readComposeInventory,
+  storeComposeInventory
+} from './compose-preview-inventory-cache'
 import { useTranslate } from '@/i18n/use-translate'
 import { useAppStore } from '@/store/index'
 import { useActiveWorktree } from '@/store/workspaces/selection/use-selected-worktree'
 import { Button } from '@/components/ui/button'
+import { basename } from '@/lib/path'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { affectsComposePreview } from '../../editor/compose-preview/compose-preview-inputs'
 
 function PreviewFiles({ worktreeId, root }: { worktreeId: string; root: string }) {
   const t = useTranslate()
-  const [inventory, setInventory] = useState<ComposePreviewInventory>()
+  const cacheKey = buildComposeInventoryKey(worktreeId, root)
+  const [cached] = useState(() => readComposeInventory(cacheKey))
+  const [inventory, setInventory] = useState<ComposePreviewInventory | undefined>(cached?.inventory)
   const [error, setError] = useState('')
-  const [pending, setPending] = useState(true)
+  const [pending, setPending] = useState(!cached || cached.stale)
   const [revision, setRevision] = useState(0)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>
@@ -30,6 +38,9 @@ function PreviewFiles({ worktreeId, root }: { worktreeId: string; root: string }
     }
   }, [root])
   useEffect(() => {
+    if (revision === 0 && cached && !cached.stale) {
+      return
+    }
     const api = window.api.composePreview!
     const controller = new AbortController()
     setPending(true)
@@ -37,6 +48,7 @@ function PreviewFiles({ worktreeId, root }: { worktreeId: string; root: string }
     void loadComposePreviewInventory(api, worktreeId, root, controller.signal).then(
       (result) => {
         if (!controller.signal.aborted) {
+          storeComposeInventory(cacheKey, root, result)
           setInventory(result)
           setPending(false)
         }
@@ -49,7 +61,7 @@ function PreviewFiles({ worktreeId, root }: { worktreeId: string; root: string }
       }
     )
     return () => controller.abort()
-  }, [worktreeId, root, revision])
+  }, [cacheKey, cached, worktreeId, root, revision])
 
   function open(relativePath: string, line: number): void {
     const filePath = resolveRuntimePath(root, relativePath)
@@ -109,7 +121,9 @@ function PreviewFiles({ worktreeId, root }: { worktreeId: string; root: string }
         <details open key={relativePath} className="group/file">
           <summary className="flex cursor-pointer items-start gap-1 rounded-sm py-1 font-mono focus-visible:ring-2 focus-visible:ring-ring">
             <ChevronDown className="mt-0.5 size-3.5 shrink-0 -rotate-90 group-open/file:rotate-0" />
-            <span className="break-all">{relativePath}</span>
+            <span className="min-w-0 truncate" title={relativePath}>
+              {basename(relativePath)}
+            </span>
           </summary>
           <ul className="pl-4">
             {declarations.map(({ selector, name, line }) => (

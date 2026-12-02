@@ -46,6 +46,16 @@ export type ComposePreviewApi = {
   resetExecutable(): Promise<void>
 }
 
+export const COMPOSE_PREVIEW_TRUSTED_PROJECT_LIMIT = 64
+
+export type ComposePreviewSettings = {
+  composePreviewEnabled?: boolean
+  composePreviewAutoRefresh?: boolean
+  androidCliPath?: string | null
+  /** Main-owned project approvals; cleared when previews are disabled. */
+  composePreviewTrustedProjects?: string[]
+}
+
 export function isComposePreviewSourcePath(path: string): boolean {
   return (
     /(?:^|\/)src\/[^/]+\/(?:java|kotlin)\/.*\.kt$/.test(path) &&

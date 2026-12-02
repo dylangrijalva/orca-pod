@@ -100,13 +100,24 @@ test('renders the saved Android fixture in Split and Design, then hides previews
       state.setRightSidebarOpen(true)
     })
     await orcaPage.getByRole('button', { name: 'Compose previews', exact: true }).click()
+    // Returning to the panel shows the cached list without searching the workspace again.
+    const refreshList = fileList.getByRole('button', { name: 'Refresh', exact: true })
+    await refreshList.waitFor()
+    expect(await refreshList.isDisabled()).toBe(false)
+    expect(await forecastGroup.count()).toBe(1)
+    await refreshList.click()
+    await expect(fileList.getByText('Finding previews…')).toHaveCount(0, { timeout: 60_000 })
     await expect(forecastGroup.getByRole('button', { name: 'Tide', exact: true })).toBeVisible()
     await expect(fileList.getByRole('alert')).toHaveCount(0)
     await forecastGroup.getByRole('button', { name: 'Harbor', exact: true }).click()
     await toggle.click()
     const modes = orcaPage.getByLabel('Compose preview mode')
     await expect(modes).toBeVisible({ timeout: 30_000 })
-    await modes.getByText('Split', { exact: true }).click()
+    // A Kotlin file with previews opens in Split and renders once trusted, without a mode click.
+    await expect(modes.getByRole('radio', { name: 'Split' })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    )
     const canvas = orcaPage.getByRole('region', { name: 'Compose preview', exact: true })
     await approveFixtureDialog(electronApp, project)
     await canvas.getByRole('button', { name: /trust/i }).click()
@@ -161,15 +172,25 @@ test('renders the saved Android fixture in Split and Design, then hides previews
     )
     await modes.getByText('Design', { exact: true }).click()
     await expect(harbor).toBeVisible()
+    const renderedBeforeLeaving = await canvas.getByRole('status').innerText()
     await refresh.click()
     await expect(canvas.getByRole('status')).toContainText('Rendering saved previews')
+    // Leaving mid-render must not cancel it; RenderFailure.kt queues behind it.
     await open('RenderFailure.kt')
-    await modes.getByText('Split', { exact: true }).click()
     await expect(canvas.getByText(/Forecast unavailable/)).toBeVisible({ timeout: 60_000 })
     await expect(harbor).toHaveCount(0)
     await orcaPage.screenshot({ path: info.outputPath('compose-error.png') })
     await open('Forecast.kt')
-    await expect(modes).toBeVisible()
+    // Returning to the tab restores its mode and last render without a rebuild.
+    await expect(modes.getByRole('radio', { name: 'Design' })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    )
+    await expect(harbor).toBeVisible({ timeout: 5_000 })
+    const status = canvas.getByRole('status')
+    await expect(status).toContainText('Saved revision')
+    await expect(status).not.toContainText(/Rendering saved previews|Render cancelled/)
+    expect(await status.innerText()).not.toBe(renderedBeforeLeaving)
     await modes.getByText('Split', { exact: true }).click()
     await canvas.getByRole('button', { name: 'Refresh', exact: true }).click()
     await expect(harbor).toBeVisible({ timeout: 60_000 })

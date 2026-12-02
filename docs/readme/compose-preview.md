@@ -1,6 +1,6 @@
 # Jetpack Compose previews in Orca
 
-Open **Settings → Android Development**, turn on **Enable Jetpack Compose previews**, and select **Check setup**. Open an eligible Kotlin file in a local Android project and select **Split** or **Design**. The first render asks you to trust the Gradle project shown in the dialog. Its build scripts, plugins, providers and composables execute with your user account. Approval lasts for the current window session. Disabling previews clears it.
+Open **Settings → Android Development**, turn on **Enable Jetpack Compose previews**, and select **Check setup**. Open an eligible `.kt` file in a local Android project. It opens in **Split** and renders the previews it finds. The first render asks you to trust the Gradle project shown in the dialog. Its build scripts, plugins, providers and composables execute with your user account. Approval is remembered across restarts until you disable previews, which clears every approval.
 
 ![Jetpack Compose settings and installed CLI check](../assets/compose-preview/android-development.png)
 
@@ -11,11 +11,11 @@ Install Google's Android CLI separately. This adapter checks for version `1.1.16
 ## Use the editor
 
 - Open **Compose previews** in the right sidebar, or use **Toggle Compose previews panel** beside the emulator button. The panel groups preview declarations by source file in the active local workspace. Select a declaration to open its source.
-- **Code** opens the normal source editor. **Split** places the gallery beside it with a draggable divider. **Design** gives the gallery the editor area. The file's mode is remembered.
+- **Code** opens the normal source editor. **Split** places the gallery beside it with a draggable divider. **Design** gives the gallery the editor area. The file's mode is remembered, and a file left in **Code** stays there without rendering.
 - Choose the module’s build variant in the gallery. The module is inferred from the active file. Each card comes from a compiled declaration in that file. A group filter is available when the backend can associate names or groups with individual images.
 - Use **Go to declaration** to reveal the function. Select an image to inspect it at a larger size. The gallery offers grid, list, zoom and fit controls. Use **Copy PNG** or **Save PNG** for the original PNG.
-- The gallery renders saved files. **Refresh** rebuilds the last saved revision. Use **Save & refresh** when you want to write the editor buffer first. Automatic refresh watches saved project inputs while an authorized preview is open. Turn it off in Android Development to rebuild manually.
-- A build can use Gradle’s ordinary project outputs and dependency caches. Orca keeps its own PNG output in a temporary directory and removes it after the job. Closing or disabling previews cancels Orca’s request. Running emulators have independent controls in the right sidebar.
+- The gallery renders saved files each time you open one. Returning to a tab shows its last render. **Refresh** rebuilds the last saved revision. Use **Save & refresh** when you want to write the editor buffer first. Automatic refresh watches saved project inputs while an authorized preview is open. Turn it off in Android Development to rebuild manually.
+- A build can use Gradle’s ordinary project outputs and dependency caches. Orca keeps its own PNG output in a temporary directory and removes it after the job. Renders run one at a time. Switching or closing a tab lets its render finish, and the tab shows the result when you return. **Cancel** or disabling previews stops Orca’s request. Running emulators have independent controls in the right sidebar.
 
 ![The Kotlin editor and its rendered preview gallery](../assets/compose-preview/compose-split.png)
 

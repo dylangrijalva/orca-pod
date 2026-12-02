@@ -48,3 +48,31 @@ it('drains the owned render cleanup before allowing app shutdown to finish', asy
   expect(finished).toBe(true)
   await rejected
 })
+
+it('keeps earlier renders running in order when superseding is off', async () => {
+  const queue = new PreviewRenderQueue<string>({ supersede: false })
+  const firstDone = Promise.withResolvers<void>()
+  const calls: string[] = []
+  const first = queue.submit('first', async (signal) => {
+    calls.push('first')
+    await firstDone.promise
+    expect(signal.aborted).toBe(false)
+    return 'first'
+  })
+  const cancelled = queue.submit('second', async () => {
+    calls.push('second')
+    return 'second'
+  })
+  const cancelledResult = expect(cancelled).rejects.toThrow('cancelled')
+  const third = queue.submit('third', async () => {
+    calls.push('third')
+    return 'third'
+  })
+  queue.cancel('second')
+  expect(calls).toEqual(['first'])
+  firstDone.resolve()
+  expect(await first).toBe('first')
+  expect(await third).toBe('third')
+  await cancelledResult
+  expect(calls).toEqual(['first', 'third'])
+})

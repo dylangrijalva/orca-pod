@@ -233,6 +233,7 @@ export const SETTINGS_KEYS_NAMING_A_PATH = {
   agentStateRulesPath: 'Desktop file.',
   androidSdkPath: 'Desktop SDK.',
   androidCliPath: 'Desktop Android CLI.',
+  composePreviewTrustedProjects: 'Desktop Android project approvals.',
   codexSessionSourceHome:
     "Per-distro Codex history home; the host's own history scan needs it (Track E), the mover does not."
 } as const satisfies Partial<Record<keyof GlobalSettings, string>>

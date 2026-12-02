@@ -89,6 +89,9 @@ export function updateSettings(
   if ('agentSkillSharingEnabled' in updates) {
     sanitizedUpdates.agentSkillSharingEnabled = updates.agentSkillSharingEnabled === true
   }
+  if (updates.composePreviewEnabled === false) {
+    sanitizedUpdates.composePreviewTrustedProjects = []
+  }
   if ('experimentalAppRail' in updates) {
     sanitizedUpdates.experimentalAppRail = updates.experimentalAppRail === true
     if (!sanitizedUpdates.experimentalAppRail) {

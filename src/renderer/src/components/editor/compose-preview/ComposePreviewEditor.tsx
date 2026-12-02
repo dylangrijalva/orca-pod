@@ -20,6 +20,11 @@ import { isEditorWritableView } from '../save/queue/editor-save-writer-view'
 import { ComposePreviewGallery } from './ComposePreviewGallery'
 import { useComposeRender } from './use-compose-render'
 import { useComposeSource } from './use-compose-source'
+import {
+  buildComposePreviewViewKey,
+  restoreComposePreviewView,
+  useParkComposePreviewView
+} from './compose-preview-view-cache'
 
 const MODE_STORAGE = 'orca.composePreview.mode'
 const VARIANT_STORAGE = 'orca.composePreview.variant'
@@ -81,10 +86,12 @@ export function ComposePreviewEditor({
   const fileKey = buildFileViewPreferenceKey(file)
   const [mode, setMode] = useState<Mode>(() => {
     const stored = readFileViewPreference(MODE_STORAGE, fileKey)
-    return isMode(stored) ? stored : 'code'
+    return isMode(stored) ? stored : 'split'
   })
-  const [ratio, setRatio] = useState(0.5)
-  const [variant, setVariant] = useState<string>()
+  const viewKey = buildComposePreviewViewKey(viewId, fileKey)
+  const [restored] = useState(() => restoreComposePreviewView(viewKey))
+  const [ratio, setRatio] = useState(restored?.ratio ?? 0.5)
+  const [variant, setVariant] = useState(restored?.variant)
   const [trustRevision, setTrustRevision] = useState(0)
   const session = useMemo(() => ({ api }), [api])
   const [intent, setIntent] = useState<{ session: typeof session; request: number }>()
@@ -108,7 +115,8 @@ export function ComposePreviewEditor({
     source,
     buffer,
     dirty,
-    trustRevision
+    trustRevision,
+    restored?.knownTarget
   )
   const projectKey =
     knownTarget && JSON.stringify([file.worktreeId, knownTarget.projectRoot, knownTarget.moduleId])
@@ -135,7 +143,7 @@ export function ComposePreviewEditor({
   )
 
   const open = mode !== 'code'
-  const hasDeclarations = !!knownTarget?.declarations.length
+  const hasDeclarations = enabled && !!knownTarget?.declarations.length
   const showCanvas = open && knownTarget && hasDeclarations
   const renderScope =
     api && knownTarget?.trusted && knownTarget.variant && knownTarget.declarations.length > 0
@@ -148,6 +156,7 @@ export function ComposePreviewEditor({
         ])
       : null
   const render = useComposeRender({
+    viewKey,
     api,
     source,
     visible: open,
@@ -156,14 +165,21 @@ export function ComposePreviewEditor({
     inputRevision,
     saved,
     dirty,
-    autoRefresh
+    autoRefresh,
+    restored
   })
+  useParkComposePreviewView(viewKey, file.filePath, () => ({
+    ratio,
+    variant,
+    knownTarget,
+    ...render.retained()
+  }))
 
   function chooseMode(next: string): void {
     if (!isMode(next) || next === mode) {
       return
     }
-    if (next !== 'code' && !open && (!render.snapshot || render.stale)) {
+    if (next !== 'code' && !open && !render.pending && (!render.snapshot || render.stale)) {
       refresh()
     }
     setFailure(undefined)

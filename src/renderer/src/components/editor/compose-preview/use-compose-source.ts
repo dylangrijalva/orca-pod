@@ -12,7 +12,8 @@ export function useComposeSource(
   source: ComposePreviewSource,
   buffer: string,
   dirty: boolean,
-  trustRevision: number
+  trustRevision: number,
+  restoredTarget?: ComposePreviewTarget | null
 ) {
   const [inputRevision, setInputRevision] = useState(0)
   const [inspection, setInspection] = useState<{
@@ -23,13 +24,25 @@ export function useComposeSource(
     target: ComposePreviewTarget | null
     knownTarget: ComposePreviewTarget | null
     error?: string
-  } | null>(null)
-  const candidate =
-    api !== undefined && (dirty || buffer.includes('@')) && buffer.length <= 1024 * 1024
+  } | null>(() =>
+    restoredTarget
+      ? {
+          source,
+          buffer,
+          // Never counts as checked: actions wait for a fresh inspection.
+          inputRevision: -1,
+          trustRevision,
+          target: null,
+          knownTarget: restoredTarget
+        }
+      : null
+  )
+  const watched = (dirty || buffer.includes('@')) && buffer.length <= 1024 * 1024
+  const candidate = api !== undefined && watched
   const projectRoot =
     inspection?.source === source ? inspection.knownTarget?.projectRoot : undefined
   useEffect(() => {
-    if (!candidate) {
+    if (!watched) {
       return
     }
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -43,10 +56,14 @@ export function useComposeSource(
       clearTimeout(timer)
       stop()
     }
-  }, [candidate, projectRoot, source.sourcePath])
+  }, [watched, projectRoot, source.sourcePath])
 
   useEffect(() => {
-    if (!api || !candidate) {
+    if (!api) {
+      // Keep the last inspection so an inactive view still shows its previews.
+      return
+    }
+    if (!candidate) {
       setInspection(null)
       return
     }
@@ -89,7 +106,7 @@ export function useComposeSource(
     }
   }, [api, buffer, candidate, dirty, inputRevision, source, trustRevision])
 
-  const known = candidate && inspection?.source === source ? inspection : null
+  const known = (candidate || !api) && inspection?.source === source ? inspection : null
   const checked =
     known?.buffer === buffer &&
     known.inputRevision === inputRevision &&

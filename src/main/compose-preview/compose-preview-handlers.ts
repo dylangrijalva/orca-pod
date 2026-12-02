@@ -15,6 +15,7 @@ import type { IpcHandleRegistrar } from '../ipc/lazy-ipc-handle-group'
 import { isTrustedUIRenderer } from '../ipc/ui'
 import { discoverAndroidPreviews, probeAndroidCli, renderAndroidPreviews } from './android-cli'
 import { PreviewRenderQueue } from './preview-render-queue'
+import { isComposePreviewProjectTrusted, trustComposePreviewProject } from './compose-preview-trust'
 
 const sourceRequest = lazyZodSchema(() =>
   z.object({
@@ -42,8 +43,8 @@ export function registerComposePreviewHandlers(
   store: Store,
   runtime: OrcaRuntimeService
 ): () => Promise<void> {
-  const queue = new PreviewRenderQueue<ComposePreviewResult>()
-  const grants = new Set<string>()
+  // Renders left running by tabs the user switched away from finish in turn.
+  const queue = new PreviewRenderQueue<ComposePreviewResult>({ supersede: false })
   const observed = new WeakSet<WebContents>()
   let inspection: AbortController | undefined
   const inventory = new PreviewRenderQueue<ComposePreviewInventory>()
@@ -59,7 +60,6 @@ export function registerComposePreviewHandlers(
     setup?.abort()
     inspection?.abort()
     inventory.cancel()
-    grants.clear()
   }
 
   const unsubscribe = store.onSettingsChanged((updates) => {
@@ -134,7 +134,9 @@ export function registerComposePreviewHandlers(
     try {
       const found = await resolvePreviewTarget(store, runtime, args, args.buffer, controller.signal)
       assertCurrent(event, started)
-      return found ? { ...found.target, trusted: grants.has(found.key) } : null
+      return found
+        ? { ...found.target, trusted: isComposePreviewProjectTrusted(store, found.key) }
+        : null
     } finally {
       if (inspection === controller) {
         inspection = undefined
@@ -151,7 +153,7 @@ export function registerComposePreviewHandlers(
     if (!found) {
       throw new Error('Save an eligible preview before trusting this project.')
     }
-    if (grants.has(found.key)) {
+    if (isComposePreviewProjectTrusted(store, found.key)) {
       return true
     }
     if (asking) {
@@ -172,16 +174,13 @@ export function registerComposePreviewHandlers(
         message: 'Allow this project to build Compose previews?',
         detail: `${
           found.target.projectRoot
-        }\n\nGradle scripts, plugins, and preview functions run as your user. Trust lasts until the window reloads or previews are disabled.`
+        }\n\nGradle scripts, plugins, and preview functions run as your user. Trust lasts until previews are disabled.`
       })
       assertCurrent(event, started)
       if (answer.response !== 1) {
         return false
       }
-      if (grants.size >= 64) {
-        throw new Error('Reload the window to clear previous project approvals.')
-      }
-      grants.add(found.key)
+      await trustComposePreviewProject(store, found.key)
       return true
     } finally {
       asking = false
@@ -197,7 +196,7 @@ export function registerComposePreviewHandlers(
       if (!found) {
         throw new Error('The saved file has no eligible preview.')
       }
-      if (!grants.has(found.key)) {
+      if (!isComposePreviewProjectTrusted(store, found.key)) {
         throw new Error('Trust this Android project before rendering.')
       }
       const { target, path } = found

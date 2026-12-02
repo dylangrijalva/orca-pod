@@ -78,6 +78,7 @@ export function buildDefaultSettings(args: {
     composePreviewEnabled: false,
     composePreviewAutoRefresh: true,
     androidCliPath: null,
+    composePreviewTrustedProjects: [],
     richMarkdownSpellcheckEnabled: true,
     markdownDefaultViewMode: 'rich',
     markdownReviewToolsEnabled: true,
